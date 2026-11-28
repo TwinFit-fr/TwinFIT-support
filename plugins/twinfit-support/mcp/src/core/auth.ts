@@ -1,4 +1,5 @@
 import type { Config } from "./config.ts";
+import { authBaseUrl } from "./nhost-auth.ts";
 
 /** Renew this long before the access token expires. */
 const RENEW_MARGIN_MS = 60_000;
@@ -28,7 +29,7 @@ export class StaffSession {
   }
 
   authUrl(): string {
-    return `https://${this.config.nhostSubdomain}.auth.${this.config.nhostRegion}.nhost.run/v1`;
+    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion);
   }
 
   /** A valid access token, signing in again when the cached one is about to expire. */

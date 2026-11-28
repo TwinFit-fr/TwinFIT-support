@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createContext, type ToolkitModule } from "./core/module.ts";
@@ -14,7 +15,9 @@ const server = new McpServer(
   },
 );
 
-const ctx = createContext();
+// The login is bundled next to this server (dist/login.mjs), wherever the plugin is installed.
+const loginPath = fileURLToPath(new URL("./login.mjs", import.meta.url));
+const ctx = createContext(`node "${loginPath}"`);
 for (const toolkitModule of MODULES) toolkitModule.register(server, ctx);
 
 await server.connect(new StdioServerTransport());

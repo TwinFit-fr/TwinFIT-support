@@ -7255,6 +7255,9 @@ var require_dist = __commonJS({
   }
 });
 
+// src/server.ts
+import { fileURLToPath } from "node:url";
+
 // node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
@@ -36654,6 +36657,11 @@ var StdioServerTransport = class {
   }
 };
 
+// src/core/nhost-auth.ts
+function authBaseUrl(subdomain, region) {
+  return `https://${subdomain}.auth.${region}.nhost.run/v1`;
+}
+
 // src/core/auth.ts
 var RENEW_MARGIN_MS = 6e4;
 var StaffSession = class {
@@ -36669,7 +36677,7 @@ var StaffSession = class {
     this.now = now;
   }
   authUrl() {
-    return `https://${this.config.nhostSubdomain}.auth.${this.config.nhostRegion}.nhost.run/v1`;
+    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion);
   }
   /** A valid access token, signing in again when the cached one is about to expire. */
   async token() {
@@ -36703,9 +36711,9 @@ var StaffSession = class {
 };
 
 // src/core/config.ts
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 var DEFAULT_SUPPORT_URL = "https://twinfit-support.vercel.app";
 function parseEnvFile(text) {
   const values = {};
@@ -36726,9 +36734,12 @@ function parseEnvFile(text) {
 function envFilePath(env = process.env) {
   return env.TWINFIT_SUPPORT_ENV_FILE || join(homedir(), ".config", "twinfit-support", ".env");
 }
-function loadConfig(env = process.env) {
+function readEnvFile(path) {
+  return existsSync(path) ? parseEnvFile(readFileSync(path, "utf8")) : {};
+}
+function loadConfig(env = process.env, loginCommand) {
   const path = envFilePath(env);
-  const file2 = existsSync(path) ? parseEnvFile(readFileSync(path, "utf8")) : {};
+  const file2 = readEnvFile(path);
   const get = (key) => env[key] || file2[key] || "";
   const config2 = {
     supportUrl: (get("TWINFIT_SUPPORT_URL") || DEFAULT_SUPPORT_URL).replace(/\/+$/, ""),
@@ -36742,9 +36753,8 @@ function loadConfig(env = process.env) {
     ["TWINFIT_STAFF_PAT", config2.staffPat]
   ].filter(([, value]) => !value).map(([key]) => key);
   if (missing.length) {
-    throw new Error(
-      `twinfit-support is not configured: set ${missing.join(", ")} in the environment or in ${path}.`
-    );
+    const how = loginCommand ? `Run the plugin's login once in your own terminal (not through Claude: it asks for the Nhost project and a staff token or the code sent to your email): ${loginCommand}` : "Run the plugin's login once in your own terminal (see the plugin README, First use).";
+    throw new Error(`twinfit-support is not configured (missing ${missing.join(", ")} in ${path}). ${how}`);
   }
   return config2;
 }
@@ -36810,12 +36820,12 @@ var SupportApi = class {
 };
 
 // src/core/module.ts
-function createContext() {
+function createContext(loginCommand) {
   let api = null;
   return {
     api() {
       if (!api) {
-        const config2 = loadConfig();
+        const config2 = loadConfig(process.env, loginCommand);
         api = new SupportApi(config2.supportUrl, new StaffSession(config2));
       }
       return api;
@@ -37012,7 +37022,8 @@ var server = new McpServer(
     instructions: "Tools for TwinFIT Support work, one module per domain (tools named <module>_<action>). Read the plugin skill of a module before using its tools: twinfit-support:images for exercise frames. Writes to production need the product owner's explicit yes."
   }
 );
-var ctx = createContext();
+var loginPath = fileURLToPath(new URL("./login.mjs", import.meta.url));
+var ctx = createContext(`node "${loginPath}"`);
 for (const toolkitModule of MODULES) toolkitModule.register(server, ctx);
 await server.connect(new StdioServerTransport());
 export {
