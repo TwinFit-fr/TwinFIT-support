@@ -99,3 +99,81 @@ export const PluginImagesGetExercise = operation<
     id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id created_at params
   }
 }`);
+
+// --- images: draft, check, save, publish ---------------------------------------------------------
+// Mirrors Support's getExerciseImage, getActiveImageAtPosition, insertExerciseImage and
+// publishExerciseSequence (src/lib/images/queries.ts). Role staff selects these columns, inserts
+// candidates (active false, position null; not start_drawing_id: the backend derives it from
+// params.guide_image_id) and runs images_publish_exercise_sequence.
+
+export type ImageRow = {
+  id: string;
+  style_id: string;
+  exo_id: number;
+  subject: "man" | "woman";
+  file_id: string;
+  image_url: string;
+  position: number | null;
+  active: boolean;
+  review_status: "pending" | "approved" | "rejected";
+  drawing_id: string;
+  start_drawing_id: string | null;
+  model: string | null;
+  prompt: string | null;
+  params: Record<string, unknown> | null;
+  created_at: string;
+};
+
+const IMAGE_ROW_FIELDS =
+  "id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at";
+
+/** Exercise images by id (ids that are not images, e.g. Storage file ids, are simply not returned). */
+export const PluginImagesGetImages = operation<{ images_exercise_images: ImageRow[] }, { ids: string[] }>(
+  `query PluginImagesGetImages($ids: [uuid!]!) {
+  images_exercise_images(where: { id: { _in: $ids } }) { ${IMAGE_ROW_FIELDS} }
+}`,
+);
+
+/** The live (active) frames of one sequence: what the app plays for this style, exercise and subject. */
+export const PluginImagesLiveFrames = operation<
+  { images_exercise_images: ImageRow[] },
+  { styleId: string; exoId: number; subject: string }
+>(`query PluginImagesLiveFrames($styleId: uuid!, $exoId: Int!, $subject: String!) {
+  images_exercise_images(
+    where: { style_id: { _eq: $styleId }, exo_id: { _eq: $exoId }, subject: { _eq: $subject }, active: { _eq: true } }
+    order_by: [{ position: asc }]
+  ) { ${IMAGE_ROW_FIELDS} }
+}`);
+
+export type CandidateInsert = {
+  style_id: string;
+  exo_id: number;
+  subject: "man" | "woman";
+  file_id: string;
+  image_url: string;
+  model: string;
+  prompt: string;
+  params: Record<string, unknown>;
+  usage: Record<string, unknown> | null;
+  created_by: string | null;
+  position: null;
+  active: false;
+};
+
+/** Inserts one pending, inactive candidate frame (role staff may insert only those). */
+export const PluginImagesInsertCandidate = operation<
+  { insert_images_exercise_images_one: ImageRow },
+  { object: CandidateInsert }
+>(`mutation PluginImagesInsertCandidate($object: images_exercise_images_insert_input!) {
+  insert_images_exercise_images_one(object: $object) { ${IMAGE_ROW_FIELDS} }
+}`);
+
+/** Publishes one sequence in a transaction (backend function images.publish_exercise_sequence). */
+export const PluginImagesPublishSequence = operation<
+  { images_publish_exercise_sequence: ImageRow[] },
+  { startId: string; endId: string; midId: string | null }
+>(`mutation PluginImagesPublishSequence($startId: uuid!, $endId: uuid!, $midId: uuid) {
+  images_publish_exercise_sequence(
+    args: { p_start_image_id: $startId, p_end_image_id: $endId, p_mid_image_id: $midId }
+  ) { ${IMAGE_ROW_FIELDS} }
+}`);

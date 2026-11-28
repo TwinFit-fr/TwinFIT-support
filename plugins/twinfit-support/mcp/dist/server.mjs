@@ -5,7 +5,13 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __commonJS = (cb, mod) => function __require() {
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+var __commonJS = (cb, mod) => function __require2() {
   try {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
   } catch (e) {
@@ -7255,6 +7261,2094 @@ var require_dist = __commonJS({
   }
 });
 
+// node_modules/pngjs/lib/chunkstream.js
+var require_chunkstream = __commonJS({
+  "node_modules/pngjs/lib/chunkstream.js"(exports, module) {
+    "use strict";
+    var util2 = __require("util");
+    var Stream = __require("stream");
+    var ChunkStream = module.exports = function() {
+      Stream.call(this);
+      this._buffers = [];
+      this._buffered = 0;
+      this._reads = [];
+      this._paused = false;
+      this._encoding = "utf8";
+      this.writable = true;
+    };
+    util2.inherits(ChunkStream, Stream);
+    ChunkStream.prototype.read = function(length, callback) {
+      this._reads.push({
+        length: Math.abs(length),
+        // if length < 0 then at most this length
+        allowLess: length < 0,
+        func: callback
+      });
+      process.nextTick(
+        function() {
+          this._process();
+          if (this._paused && this._reads && this._reads.length > 0) {
+            this._paused = false;
+            this.emit("drain");
+          }
+        }.bind(this)
+      );
+    };
+    ChunkStream.prototype.write = function(data, encoding) {
+      if (!this.writable) {
+        this.emit("error", new Error("Stream not writable"));
+        return false;
+      }
+      let dataBuffer;
+      if (Buffer.isBuffer(data)) {
+        dataBuffer = data;
+      } else {
+        dataBuffer = Buffer.from(data, encoding || this._encoding);
+      }
+      this._buffers.push(dataBuffer);
+      this._buffered += dataBuffer.length;
+      this._process();
+      if (this._reads && this._reads.length === 0) {
+        this._paused = true;
+      }
+      return this.writable && !this._paused;
+    };
+    ChunkStream.prototype.end = function(data, encoding) {
+      if (data) {
+        this.write(data, encoding);
+      }
+      this.writable = false;
+      if (!this._buffers) {
+        return;
+      }
+      if (this._buffers.length === 0) {
+        this._end();
+      } else {
+        this._buffers.push(null);
+        this._process();
+      }
+    };
+    ChunkStream.prototype.destroySoon = ChunkStream.prototype.end;
+    ChunkStream.prototype._end = function() {
+      if (this._reads.length > 0) {
+        this.emit("error", new Error("Unexpected end of input"));
+      }
+      this.destroy();
+    };
+    ChunkStream.prototype.destroy = function() {
+      if (!this._buffers) {
+        return;
+      }
+      this.writable = false;
+      this._reads = null;
+      this._buffers = null;
+      this.emit("close");
+    };
+    ChunkStream.prototype._processReadAllowingLess = function(read) {
+      this._reads.shift();
+      let smallerBuf = this._buffers[0];
+      if (smallerBuf.length > read.length) {
+        this._buffered -= read.length;
+        this._buffers[0] = smallerBuf.slice(read.length);
+        read.func.call(this, smallerBuf.slice(0, read.length));
+      } else {
+        this._buffered -= smallerBuf.length;
+        this._buffers.shift();
+        read.func.call(this, smallerBuf);
+      }
+    };
+    ChunkStream.prototype._processRead = function(read) {
+      this._reads.shift();
+      let pos = 0;
+      let count = 0;
+      let data = Buffer.alloc(read.length);
+      while (pos < read.length) {
+        let buf = this._buffers[count++];
+        let len = Math.min(buf.length, read.length - pos);
+        buf.copy(data, pos, 0, len);
+        pos += len;
+        if (len !== buf.length) {
+          this._buffers[--count] = buf.slice(len);
+        }
+      }
+      if (count > 0) {
+        this._buffers.splice(0, count);
+      }
+      this._buffered -= read.length;
+      read.func.call(this, data);
+    };
+    ChunkStream.prototype._process = function() {
+      try {
+        while (this._buffered > 0 && this._reads && this._reads.length > 0) {
+          let read = this._reads[0];
+          if (read.allowLess) {
+            this._processReadAllowingLess(read);
+          } else if (this._buffered >= read.length) {
+            this._processRead(read);
+          } else {
+            break;
+          }
+        }
+        if (this._buffers && !this.writable) {
+          this._end();
+        }
+      } catch (ex) {
+        this.emit("error", ex);
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/interlace.js
+var require_interlace = __commonJS({
+  "node_modules/pngjs/lib/interlace.js"(exports) {
+    "use strict";
+    var imagePasses = [
+      {
+        // pass 1 - 1px
+        x: [0],
+        y: [0]
+      },
+      {
+        // pass 2 - 1px
+        x: [4],
+        y: [0]
+      },
+      {
+        // pass 3 - 2px
+        x: [0, 4],
+        y: [4]
+      },
+      {
+        // pass 4 - 4px
+        x: [2, 6],
+        y: [0, 4]
+      },
+      {
+        // pass 5 - 8px
+        x: [0, 2, 4, 6],
+        y: [2, 6]
+      },
+      {
+        // pass 6 - 16px
+        x: [1, 3, 5, 7],
+        y: [0, 2, 4, 6]
+      },
+      {
+        // pass 7 - 32px
+        x: [0, 1, 2, 3, 4, 5, 6, 7],
+        y: [1, 3, 5, 7]
+      }
+    ];
+    exports.getImagePasses = function(width, height) {
+      let images = [];
+      let xLeftOver = width % 8;
+      let yLeftOver = height % 8;
+      let xRepeats = (width - xLeftOver) / 8;
+      let yRepeats = (height - yLeftOver) / 8;
+      for (let i = 0; i < imagePasses.length; i++) {
+        let pass = imagePasses[i];
+        let passWidth = xRepeats * pass.x.length;
+        let passHeight = yRepeats * pass.y.length;
+        for (let j = 0; j < pass.x.length; j++) {
+          if (pass.x[j] < xLeftOver) {
+            passWidth++;
+          } else {
+            break;
+          }
+        }
+        for (let j = 0; j < pass.y.length; j++) {
+          if (pass.y[j] < yLeftOver) {
+            passHeight++;
+          } else {
+            break;
+          }
+        }
+        if (passWidth > 0 && passHeight > 0) {
+          images.push({ width: passWidth, height: passHeight, index: i });
+        }
+      }
+      return images;
+    };
+    exports.getInterlaceIterator = function(width) {
+      return function(x, y, pass) {
+        let outerXLeftOver = x % imagePasses[pass].x.length;
+        let outerX = (x - outerXLeftOver) / imagePasses[pass].x.length * 8 + imagePasses[pass].x[outerXLeftOver];
+        let outerYLeftOver = y % imagePasses[pass].y.length;
+        let outerY = (y - outerYLeftOver) / imagePasses[pass].y.length * 8 + imagePasses[pass].y[outerYLeftOver];
+        return outerX * 4 + outerY * width * 4;
+      };
+    };
+  }
+});
+
+// node_modules/pngjs/lib/paeth-predictor.js
+var require_paeth_predictor = __commonJS({
+  "node_modules/pngjs/lib/paeth-predictor.js"(exports, module) {
+    "use strict";
+    module.exports = function paethPredictor(left, above, upLeft) {
+      let paeth = left + above - upLeft;
+      let pLeft = Math.abs(paeth - left);
+      let pAbove = Math.abs(paeth - above);
+      let pUpLeft = Math.abs(paeth - upLeft);
+      if (pLeft <= pAbove && pLeft <= pUpLeft) {
+        return left;
+      }
+      if (pAbove <= pUpLeft) {
+        return above;
+      }
+      return upLeft;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse.js
+var require_filter_parse = __commonJS({
+  "node_modules/pngjs/lib/filter-parse.js"(exports, module) {
+    "use strict";
+    var interlaceUtils = require_interlace();
+    var paethPredictor = require_paeth_predictor();
+    function getByteWidth(width, bpp, depth) {
+      let byteWidth = width * bpp;
+      if (depth !== 8) {
+        byteWidth = Math.ceil(byteWidth / (8 / depth));
+      }
+      return byteWidth;
+    }
+    var Filter = module.exports = function(bitmapInfo, dependencies) {
+      let width = bitmapInfo.width;
+      let height = bitmapInfo.height;
+      let interlace = bitmapInfo.interlace;
+      let bpp = bitmapInfo.bpp;
+      let depth = bitmapInfo.depth;
+      this.read = dependencies.read;
+      this.write = dependencies.write;
+      this.complete = dependencies.complete;
+      this._imageIndex = 0;
+      this._images = [];
+      if (interlace) {
+        let passes = interlaceUtils.getImagePasses(width, height);
+        for (let i = 0; i < passes.length; i++) {
+          this._images.push({
+            byteWidth: getByteWidth(passes[i].width, bpp, depth),
+            height: passes[i].height,
+            lineIndex: 0
+          });
+        }
+      } else {
+        this._images.push({
+          byteWidth: getByteWidth(width, bpp, depth),
+          height,
+          lineIndex: 0
+        });
+      }
+      if (depth === 8) {
+        this._xComparison = bpp;
+      } else if (depth === 16) {
+        this._xComparison = bpp * 2;
+      } else {
+        this._xComparison = 1;
+      }
+    };
+    Filter.prototype.start = function() {
+      this.read(
+        this._images[this._imageIndex].byteWidth + 1,
+        this._reverseFilterLine.bind(this)
+      );
+    };
+    Filter.prototype._unFilterType1 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f1Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        unfilteredLine[x] = rawByte + f1Left;
+      }
+    };
+    Filter.prototype._unFilterType2 = function(rawData, unfilteredLine, byteWidth) {
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f2Up = lastLine ? lastLine[x] : 0;
+        unfilteredLine[x] = rawByte + f2Up;
+      }
+    };
+    Filter.prototype._unFilterType3 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f3Up = lastLine ? lastLine[x] : 0;
+        let f3Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        let f3Add = Math.floor((f3Left + f3Up) / 2);
+        unfilteredLine[x] = rawByte + f3Add;
+      }
+    };
+    Filter.prototype._unFilterType4 = function(rawData, unfilteredLine, byteWidth) {
+      let xComparison = this._xComparison;
+      let xBiggerThan = xComparison - 1;
+      let lastLine = this._lastLine;
+      for (let x = 0; x < byteWidth; x++) {
+        let rawByte = rawData[1 + x];
+        let f4Up = lastLine ? lastLine[x] : 0;
+        let f4Left = x > xBiggerThan ? unfilteredLine[x - xComparison] : 0;
+        let f4UpLeft = x > xBiggerThan && lastLine ? lastLine[x - xComparison] : 0;
+        let f4Add = paethPredictor(f4Left, f4Up, f4UpLeft);
+        unfilteredLine[x] = rawByte + f4Add;
+      }
+    };
+    Filter.prototype._reverseFilterLine = function(rawData) {
+      let filter = rawData[0];
+      let unfilteredLine;
+      let currentImage = this._images[this._imageIndex];
+      let byteWidth = currentImage.byteWidth;
+      if (filter === 0) {
+        unfilteredLine = rawData.slice(1, byteWidth + 1);
+      } else {
+        unfilteredLine = Buffer.alloc(byteWidth);
+        switch (filter) {
+          case 1:
+            this._unFilterType1(rawData, unfilteredLine, byteWidth);
+            break;
+          case 2:
+            this._unFilterType2(rawData, unfilteredLine, byteWidth);
+            break;
+          case 3:
+            this._unFilterType3(rawData, unfilteredLine, byteWidth);
+            break;
+          case 4:
+            this._unFilterType4(rawData, unfilteredLine, byteWidth);
+            break;
+          default:
+            throw new Error("Unrecognised filter type - " + filter);
+        }
+      }
+      this.write(unfilteredLine);
+      currentImage.lineIndex++;
+      if (currentImage.lineIndex >= currentImage.height) {
+        this._lastLine = null;
+        this._imageIndex++;
+        currentImage = this._images[this._imageIndex];
+      } else {
+        this._lastLine = unfilteredLine;
+      }
+      if (currentImage) {
+        this.read(currentImage.byteWidth + 1, this._reverseFilterLine.bind(this));
+      } else {
+        this._lastLine = null;
+        this.complete();
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse-async.js
+var require_filter_parse_async = __commonJS({
+  "node_modules/pngjs/lib/filter-parse-async.js"(exports, module) {
+    "use strict";
+    var util2 = __require("util");
+    var ChunkStream = require_chunkstream();
+    var Filter = require_filter_parse();
+    var FilterAsync = module.exports = function(bitmapInfo) {
+      ChunkStream.call(this);
+      let buffers = [];
+      let that = this;
+      this._filter = new Filter(bitmapInfo, {
+        read: this.read.bind(this),
+        write: function(buffer) {
+          buffers.push(buffer);
+        },
+        complete: function() {
+          that.emit("complete", Buffer.concat(buffers));
+        }
+      });
+      this._filter.start();
+    };
+    util2.inherits(FilterAsync, ChunkStream);
+  }
+});
+
+// node_modules/pngjs/lib/constants.js
+var require_constants = __commonJS({
+  "node_modules/pngjs/lib/constants.js"(exports, module) {
+    "use strict";
+    module.exports = {
+      PNG_SIGNATURE: [137, 80, 78, 71, 13, 10, 26, 10],
+      TYPE_IHDR: 1229472850,
+      TYPE_IEND: 1229278788,
+      TYPE_IDAT: 1229209940,
+      TYPE_PLTE: 1347179589,
+      TYPE_tRNS: 1951551059,
+      // eslint-disable-line camelcase
+      TYPE_gAMA: 1732332865,
+      // eslint-disable-line camelcase
+      // color-type bits
+      COLORTYPE_GRAYSCALE: 0,
+      COLORTYPE_PALETTE: 1,
+      COLORTYPE_COLOR: 2,
+      COLORTYPE_ALPHA: 4,
+      // e.g. grayscale and alpha
+      // color-type combinations
+      COLORTYPE_PALETTE_COLOR: 3,
+      COLORTYPE_COLOR_ALPHA: 6,
+      COLORTYPE_TO_BPP_MAP: {
+        0: 1,
+        2: 3,
+        3: 1,
+        4: 2,
+        6: 4
+      },
+      GAMMA_DIVISION: 1e5
+    };
+  }
+});
+
+// node_modules/pngjs/lib/crc.js
+var require_crc = __commonJS({
+  "node_modules/pngjs/lib/crc.js"(exports, module) {
+    "use strict";
+    var crcTable = [];
+    (function() {
+      for (let i = 0; i < 256; i++) {
+        let currentCrc = i;
+        for (let j = 0; j < 8; j++) {
+          if (currentCrc & 1) {
+            currentCrc = 3988292384 ^ currentCrc >>> 1;
+          } else {
+            currentCrc = currentCrc >>> 1;
+          }
+        }
+        crcTable[i] = currentCrc;
+      }
+    })();
+    var CrcCalculator = module.exports = function() {
+      this._crc = -1;
+    };
+    CrcCalculator.prototype.write = function(data) {
+      for (let i = 0; i < data.length; i++) {
+        this._crc = crcTable[(this._crc ^ data[i]) & 255] ^ this._crc >>> 8;
+      }
+      return true;
+    };
+    CrcCalculator.prototype.crc32 = function() {
+      return this._crc ^ -1;
+    };
+    CrcCalculator.crc32 = function(buf) {
+      let crc = -1;
+      for (let i = 0; i < buf.length; i++) {
+        crc = crcTable[(crc ^ buf[i]) & 255] ^ crc >>> 8;
+      }
+      return crc ^ -1;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser.js
+var require_parser = __commonJS({
+  "node_modules/pngjs/lib/parser.js"(exports, module) {
+    "use strict";
+    var constants = require_constants();
+    var CrcCalculator = require_crc();
+    var Parser = module.exports = function(options, dependencies) {
+      this._options = options;
+      options.checkCRC = options.checkCRC !== false;
+      this._hasIHDR = false;
+      this._hasIEND = false;
+      this._emittedHeadersFinished = false;
+      this._palette = [];
+      this._colorType = 0;
+      this._chunks = {};
+      this._chunks[constants.TYPE_IHDR] = this._handleIHDR.bind(this);
+      this._chunks[constants.TYPE_IEND] = this._handleIEND.bind(this);
+      this._chunks[constants.TYPE_IDAT] = this._handleIDAT.bind(this);
+      this._chunks[constants.TYPE_PLTE] = this._handlePLTE.bind(this);
+      this._chunks[constants.TYPE_tRNS] = this._handleTRNS.bind(this);
+      this._chunks[constants.TYPE_gAMA] = this._handleGAMA.bind(this);
+      this.read = dependencies.read;
+      this.error = dependencies.error;
+      this.metadata = dependencies.metadata;
+      this.gamma = dependencies.gamma;
+      this.transColor = dependencies.transColor;
+      this.palette = dependencies.palette;
+      this.parsed = dependencies.parsed;
+      this.inflateData = dependencies.inflateData;
+      this.finished = dependencies.finished;
+      this.simpleTransparency = dependencies.simpleTransparency;
+      this.headersFinished = dependencies.headersFinished || function() {
+      };
+    };
+    Parser.prototype.start = function() {
+      this.read(constants.PNG_SIGNATURE.length, this._parseSignature.bind(this));
+    };
+    Parser.prototype._parseSignature = function(data) {
+      let signature = constants.PNG_SIGNATURE;
+      for (let i = 0; i < signature.length; i++) {
+        if (data[i] !== signature[i]) {
+          this.error(new Error("Invalid file signature"));
+          return;
+        }
+      }
+      this.read(8, this._parseChunkBegin.bind(this));
+    };
+    Parser.prototype._parseChunkBegin = function(data) {
+      let length = data.readUInt32BE(0);
+      let type = data.readUInt32BE(4);
+      let name = "";
+      for (let i = 4; i < 8; i++) {
+        name += String.fromCharCode(data[i]);
+      }
+      let ancillary = Boolean(data[4] & 32);
+      if (!this._hasIHDR && type !== constants.TYPE_IHDR) {
+        this.error(new Error("Expected IHDR on beggining"));
+        return;
+      }
+      this._crc = new CrcCalculator();
+      this._crc.write(Buffer.from(name));
+      if (this._chunks[type]) {
+        return this._chunks[type](length);
+      }
+      if (!ancillary) {
+        this.error(new Error("Unsupported critical chunk type " + name));
+        return;
+      }
+      this.read(length + 4, this._skipChunk.bind(this));
+    };
+    Parser.prototype._skipChunk = function() {
+      this.read(8, this._parseChunkBegin.bind(this));
+    };
+    Parser.prototype._handleChunkEnd = function() {
+      this.read(4, this._parseChunkEnd.bind(this));
+    };
+    Parser.prototype._parseChunkEnd = function(data) {
+      let fileCrc = data.readInt32BE(0);
+      let calcCrc = this._crc.crc32();
+      if (this._options.checkCRC && calcCrc !== fileCrc) {
+        this.error(new Error("Crc error - " + fileCrc + " - " + calcCrc));
+        return;
+      }
+      if (!this._hasIEND) {
+        this.read(8, this._parseChunkBegin.bind(this));
+      }
+    };
+    Parser.prototype._handleIHDR = function(length) {
+      this.read(length, this._parseIHDR.bind(this));
+    };
+    Parser.prototype._parseIHDR = function(data) {
+      this._crc.write(data);
+      let width = data.readUInt32BE(0);
+      let height = data.readUInt32BE(4);
+      let depth = data[8];
+      let colorType = data[9];
+      let compr = data[10];
+      let filter = data[11];
+      let interlace = data[12];
+      if (depth !== 8 && depth !== 4 && depth !== 2 && depth !== 1 && depth !== 16) {
+        this.error(new Error("Unsupported bit depth " + depth));
+        return;
+      }
+      if (!(colorType in constants.COLORTYPE_TO_BPP_MAP)) {
+        this.error(new Error("Unsupported color type"));
+        return;
+      }
+      if (compr !== 0) {
+        this.error(new Error("Unsupported compression method"));
+        return;
+      }
+      if (filter !== 0) {
+        this.error(new Error("Unsupported filter method"));
+        return;
+      }
+      if (interlace !== 0 && interlace !== 1) {
+        this.error(new Error("Unsupported interlace method"));
+        return;
+      }
+      this._colorType = colorType;
+      let bpp = constants.COLORTYPE_TO_BPP_MAP[this._colorType];
+      this._hasIHDR = true;
+      this.metadata({
+        width,
+        height,
+        depth,
+        interlace: Boolean(interlace),
+        palette: Boolean(colorType & constants.COLORTYPE_PALETTE),
+        color: Boolean(colorType & constants.COLORTYPE_COLOR),
+        alpha: Boolean(colorType & constants.COLORTYPE_ALPHA),
+        bpp,
+        colorType
+      });
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handlePLTE = function(length) {
+      this.read(length, this._parsePLTE.bind(this));
+    };
+    Parser.prototype._parsePLTE = function(data) {
+      this._crc.write(data);
+      let entries = Math.floor(data.length / 3);
+      for (let i = 0; i < entries; i++) {
+        this._palette.push([data[i * 3], data[i * 3 + 1], data[i * 3 + 2], 255]);
+      }
+      this.palette(this._palette);
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleTRNS = function(length) {
+      this.simpleTransparency();
+      this.read(length, this._parseTRNS.bind(this));
+    };
+    Parser.prototype._parseTRNS = function(data) {
+      this._crc.write(data);
+      if (this._colorType === constants.COLORTYPE_PALETTE_COLOR) {
+        if (this._palette.length === 0) {
+          this.error(new Error("Transparency chunk must be after palette"));
+          return;
+        }
+        if (data.length > this._palette.length) {
+          this.error(new Error("More transparent colors than palette size"));
+          return;
+        }
+        for (let i = 0; i < data.length; i++) {
+          this._palette[i][3] = data[i];
+        }
+        this.palette(this._palette);
+      }
+      if (this._colorType === constants.COLORTYPE_GRAYSCALE) {
+        this.transColor([data.readUInt16BE(0)]);
+      }
+      if (this._colorType === constants.COLORTYPE_COLOR) {
+        this.transColor([
+          data.readUInt16BE(0),
+          data.readUInt16BE(2),
+          data.readUInt16BE(4)
+        ]);
+      }
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleGAMA = function(length) {
+      this.read(length, this._parseGAMA.bind(this));
+    };
+    Parser.prototype._parseGAMA = function(data) {
+      this._crc.write(data);
+      this.gamma(data.readUInt32BE(0) / constants.GAMMA_DIVISION);
+      this._handleChunkEnd();
+    };
+    Parser.prototype._handleIDAT = function(length) {
+      if (!this._emittedHeadersFinished) {
+        this._emittedHeadersFinished = true;
+        this.headersFinished();
+      }
+      this.read(-length, this._parseIDAT.bind(this, length));
+    };
+    Parser.prototype._parseIDAT = function(length, data) {
+      this._crc.write(data);
+      if (this._colorType === constants.COLORTYPE_PALETTE_COLOR && this._palette.length === 0) {
+        throw new Error("Expected palette not found");
+      }
+      this.inflateData(data);
+      let leftOverLength = length - data.length;
+      if (leftOverLength > 0) {
+        this._handleIDAT(leftOverLength);
+      } else {
+        this._handleChunkEnd();
+      }
+    };
+    Parser.prototype._handleIEND = function(length) {
+      this.read(length, this._parseIEND.bind(this));
+    };
+    Parser.prototype._parseIEND = function(data) {
+      this._crc.write(data);
+      this._hasIEND = true;
+      this._handleChunkEnd();
+      if (this.finished) {
+        this.finished();
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/bitmapper.js
+var require_bitmapper = __commonJS({
+  "node_modules/pngjs/lib/bitmapper.js"(exports) {
+    "use strict";
+    var interlaceUtils = require_interlace();
+    var pixelBppMapper = [
+      // 0 - dummy entry
+      function() {
+      },
+      // 1 - L
+      // 0: 0, 1: 0, 2: 0, 3: 0xff
+      function(pxData, data, pxPos, rawPos) {
+        if (rawPos === data.length) {
+          throw new Error("Ran out of data");
+        }
+        let pixel = data[rawPos];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = 255;
+      },
+      // 2 - LA
+      // 0: 0, 1: 0, 2: 0, 3: 1
+      function(pxData, data, pxPos, rawPos) {
+        if (rawPos + 1 >= data.length) {
+          throw new Error("Ran out of data");
+        }
+        let pixel = data[rawPos];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = data[rawPos + 1];
+      },
+      // 3 - RGB
+      // 0: 0, 1: 1, 2: 2, 3: 0xff
+      function(pxData, data, pxPos, rawPos) {
+        if (rawPos + 2 >= data.length) {
+          throw new Error("Ran out of data");
+        }
+        pxData[pxPos] = data[rawPos];
+        pxData[pxPos + 1] = data[rawPos + 1];
+        pxData[pxPos + 2] = data[rawPos + 2];
+        pxData[pxPos + 3] = 255;
+      },
+      // 4 - RGBA
+      // 0: 0, 1: 1, 2: 2, 3: 3
+      function(pxData, data, pxPos, rawPos) {
+        if (rawPos + 3 >= data.length) {
+          throw new Error("Ran out of data");
+        }
+        pxData[pxPos] = data[rawPos];
+        pxData[pxPos + 1] = data[rawPos + 1];
+        pxData[pxPos + 2] = data[rawPos + 2];
+        pxData[pxPos + 3] = data[rawPos + 3];
+      }
+    ];
+    var pixelBppCustomMapper = [
+      // 0 - dummy entry
+      function() {
+      },
+      // 1 - L
+      // 0: 0, 1: 0, 2: 0, 3: 0xff
+      function(pxData, pixelData, pxPos, maxBit) {
+        let pixel = pixelData[0];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = maxBit;
+      },
+      // 2 - LA
+      // 0: 0, 1: 0, 2: 0, 3: 1
+      function(pxData, pixelData, pxPos) {
+        let pixel = pixelData[0];
+        pxData[pxPos] = pixel;
+        pxData[pxPos + 1] = pixel;
+        pxData[pxPos + 2] = pixel;
+        pxData[pxPos + 3] = pixelData[1];
+      },
+      // 3 - RGB
+      // 0: 0, 1: 1, 2: 2, 3: 0xff
+      function(pxData, pixelData, pxPos, maxBit) {
+        pxData[pxPos] = pixelData[0];
+        pxData[pxPos + 1] = pixelData[1];
+        pxData[pxPos + 2] = pixelData[2];
+        pxData[pxPos + 3] = maxBit;
+      },
+      // 4 - RGBA
+      // 0: 0, 1: 1, 2: 2, 3: 3
+      function(pxData, pixelData, pxPos) {
+        pxData[pxPos] = pixelData[0];
+        pxData[pxPos + 1] = pixelData[1];
+        pxData[pxPos + 2] = pixelData[2];
+        pxData[pxPos + 3] = pixelData[3];
+      }
+    ];
+    function bitRetriever(data, depth) {
+      let leftOver = [];
+      let i = 0;
+      function split() {
+        if (i === data.length) {
+          throw new Error("Ran out of data");
+        }
+        let byte = data[i];
+        i++;
+        let byte8, byte7, byte6, byte5, byte4, byte3, byte2, byte1;
+        switch (depth) {
+          default:
+            throw new Error("unrecognised depth");
+          case 16:
+            byte2 = data[i];
+            i++;
+            leftOver.push((byte << 8) + byte2);
+            break;
+          case 4:
+            byte2 = byte & 15;
+            byte1 = byte >> 4;
+            leftOver.push(byte1, byte2);
+            break;
+          case 2:
+            byte4 = byte & 3;
+            byte3 = byte >> 2 & 3;
+            byte2 = byte >> 4 & 3;
+            byte1 = byte >> 6 & 3;
+            leftOver.push(byte1, byte2, byte3, byte4);
+            break;
+          case 1:
+            byte8 = byte & 1;
+            byte7 = byte >> 1 & 1;
+            byte6 = byte >> 2 & 1;
+            byte5 = byte >> 3 & 1;
+            byte4 = byte >> 4 & 1;
+            byte3 = byte >> 5 & 1;
+            byte2 = byte >> 6 & 1;
+            byte1 = byte >> 7 & 1;
+            leftOver.push(byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8);
+            break;
+        }
+      }
+      return {
+        get: function(count) {
+          while (leftOver.length < count) {
+            split();
+          }
+          let returner = leftOver.slice(0, count);
+          leftOver = leftOver.slice(count);
+          return returner;
+        },
+        resetAfterLine: function() {
+          leftOver.length = 0;
+        },
+        end: function() {
+          if (i !== data.length) {
+            throw new Error("extra data found");
+          }
+        }
+      };
+    }
+    function mapImage8Bit(image, pxData, getPxPos, bpp, data, rawPos) {
+      let imageWidth = image.width;
+      let imageHeight = image.height;
+      let imagePass = image.index;
+      for (let y = 0; y < imageHeight; y++) {
+        for (let x = 0; x < imageWidth; x++) {
+          let pxPos = getPxPos(x, y, imagePass);
+          pixelBppMapper[bpp](pxData, data, pxPos, rawPos);
+          rawPos += bpp;
+        }
+      }
+      return rawPos;
+    }
+    function mapImageCustomBit(image, pxData, getPxPos, bpp, bits, maxBit) {
+      let imageWidth = image.width;
+      let imageHeight = image.height;
+      let imagePass = image.index;
+      for (let y = 0; y < imageHeight; y++) {
+        for (let x = 0; x < imageWidth; x++) {
+          let pixelData = bits.get(bpp);
+          let pxPos = getPxPos(x, y, imagePass);
+          pixelBppCustomMapper[bpp](pxData, pixelData, pxPos, maxBit);
+        }
+        bits.resetAfterLine();
+      }
+    }
+    exports.dataToBitMap = function(data, bitmapInfo) {
+      let width = bitmapInfo.width;
+      let height = bitmapInfo.height;
+      let depth = bitmapInfo.depth;
+      let bpp = bitmapInfo.bpp;
+      let interlace = bitmapInfo.interlace;
+      let bits;
+      if (depth !== 8) {
+        bits = bitRetriever(data, depth);
+      }
+      let pxData;
+      if (depth <= 8) {
+        pxData = Buffer.alloc(width * height * 4);
+      } else {
+        pxData = new Uint16Array(width * height * 4);
+      }
+      let maxBit = Math.pow(2, depth) - 1;
+      let rawPos = 0;
+      let images;
+      let getPxPos;
+      if (interlace) {
+        images = interlaceUtils.getImagePasses(width, height);
+        getPxPos = interlaceUtils.getInterlaceIterator(width, height);
+      } else {
+        let nonInterlacedPxPos = 0;
+        getPxPos = function() {
+          let returner = nonInterlacedPxPos;
+          nonInterlacedPxPos += 4;
+          return returner;
+        };
+        images = [{ width, height }];
+      }
+      for (let imageIndex = 0; imageIndex < images.length; imageIndex++) {
+        if (depth === 8) {
+          rawPos = mapImage8Bit(
+            images[imageIndex],
+            pxData,
+            getPxPos,
+            bpp,
+            data,
+            rawPos
+          );
+        } else {
+          mapImageCustomBit(
+            images[imageIndex],
+            pxData,
+            getPxPos,
+            bpp,
+            bits,
+            maxBit
+          );
+        }
+      }
+      if (depth === 8) {
+        if (rawPos !== data.length) {
+          throw new Error("extra data found");
+        }
+      } else {
+        bits.end();
+      }
+      return pxData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/format-normaliser.js
+var require_format_normaliser = __commonJS({
+  "node_modules/pngjs/lib/format-normaliser.js"(exports, module) {
+    "use strict";
+    function dePalette(indata, outdata, width, height, palette) {
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let color = palette[indata[pxPos]];
+          if (!color) {
+            throw new Error("index " + indata[pxPos] + " not in palette");
+          }
+          for (let i = 0; i < 4; i++) {
+            outdata[pxPos + i] = color[i];
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    function replaceTransparentColor(indata, outdata, width, height, transColor) {
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let makeTrans = false;
+          if (transColor.length === 1) {
+            if (transColor[0] === indata[pxPos]) {
+              makeTrans = true;
+            }
+          } else if (transColor[0] === indata[pxPos] && transColor[1] === indata[pxPos + 1] && transColor[2] === indata[pxPos + 2]) {
+            makeTrans = true;
+          }
+          if (makeTrans) {
+            for (let i = 0; i < 4; i++) {
+              outdata[pxPos + i] = 0;
+            }
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    function scaleDepth(indata, outdata, width, height, depth) {
+      let maxOutSample = 255;
+      let maxInSample = Math.pow(2, depth) - 1;
+      let pxPos = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          for (let i = 0; i < 4; i++) {
+            outdata[pxPos + i] = Math.floor(
+              indata[pxPos + i] * maxOutSample / maxInSample + 0.5
+            );
+          }
+          pxPos += 4;
+        }
+      }
+    }
+    module.exports = function(indata, imageData, skipRescale = false) {
+      let depth = imageData.depth;
+      let width = imageData.width;
+      let height = imageData.height;
+      let colorType = imageData.colorType;
+      let transColor = imageData.transColor;
+      let palette = imageData.palette;
+      let outdata = indata;
+      if (colorType === 3) {
+        dePalette(indata, outdata, width, height, palette);
+      } else {
+        if (transColor) {
+          replaceTransparentColor(indata, outdata, width, height, transColor);
+        }
+        if (depth !== 8 && !skipRescale) {
+          if (depth === 16) {
+            outdata = Buffer.alloc(width * height * 4);
+          }
+          scaleDepth(indata, outdata, width, height, depth);
+        }
+      }
+      return outdata;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser-async.js
+var require_parser_async = __commonJS({
+  "node_modules/pngjs/lib/parser-async.js"(exports, module) {
+    "use strict";
+    var util2 = __require("util");
+    var zlib = __require("zlib");
+    var ChunkStream = require_chunkstream();
+    var FilterAsync = require_filter_parse_async();
+    var Parser = require_parser();
+    var bitmapper = require_bitmapper();
+    var formatNormaliser = require_format_normaliser();
+    var ParserAsync = module.exports = function(options) {
+      ChunkStream.call(this);
+      this._parser = new Parser(options, {
+        read: this.read.bind(this),
+        error: this._handleError.bind(this),
+        metadata: this._handleMetaData.bind(this),
+        gamma: this.emit.bind(this, "gamma"),
+        palette: this._handlePalette.bind(this),
+        transColor: this._handleTransColor.bind(this),
+        finished: this._finished.bind(this),
+        inflateData: this._inflateData.bind(this),
+        simpleTransparency: this._simpleTransparency.bind(this),
+        headersFinished: this._headersFinished.bind(this)
+      });
+      this._options = options;
+      this.writable = true;
+      this._parser.start();
+    };
+    util2.inherits(ParserAsync, ChunkStream);
+    ParserAsync.prototype._handleError = function(err) {
+      this.emit("error", err);
+      this.writable = false;
+      this.destroy();
+      if (this._inflate && this._inflate.destroy) {
+        this._inflate.destroy();
+      }
+      if (this._filter) {
+        this._filter.destroy();
+        this._filter.on("error", function() {
+        });
+      }
+      this.errord = true;
+    };
+    ParserAsync.prototype._inflateData = function(data) {
+      if (!this._inflate) {
+        if (this._bitmapInfo.interlace) {
+          this._inflate = zlib.createInflate();
+          this._inflate.on("error", this.emit.bind(this, "error"));
+          this._filter.on("complete", this._complete.bind(this));
+          this._inflate.pipe(this._filter);
+        } else {
+          let rowSize = (this._bitmapInfo.width * this._bitmapInfo.bpp * this._bitmapInfo.depth + 7 >> 3) + 1;
+          let imageSize = rowSize * this._bitmapInfo.height;
+          let chunkSize = Math.max(imageSize, zlib.Z_MIN_CHUNK);
+          this._inflate = zlib.createInflate({ chunkSize });
+          let leftToInflate = imageSize;
+          let emitError = this.emit.bind(this, "error");
+          this._inflate.on("error", function(err) {
+            if (!leftToInflate) {
+              return;
+            }
+            emitError(err);
+          });
+          this._filter.on("complete", this._complete.bind(this));
+          let filterWrite = this._filter.write.bind(this._filter);
+          this._inflate.on("data", function(chunk) {
+            if (!leftToInflate) {
+              return;
+            }
+            if (chunk.length > leftToInflate) {
+              chunk = chunk.slice(0, leftToInflate);
+            }
+            leftToInflate -= chunk.length;
+            filterWrite(chunk);
+          });
+          this._inflate.on("end", this._filter.end.bind(this._filter));
+        }
+      }
+      this._inflate.write(data);
+    };
+    ParserAsync.prototype._handleMetaData = function(metaData) {
+      this._metaData = metaData;
+      this._bitmapInfo = Object.create(metaData);
+      this._filter = new FilterAsync(this._bitmapInfo);
+    };
+    ParserAsync.prototype._handleTransColor = function(transColor) {
+      this._bitmapInfo.transColor = transColor;
+    };
+    ParserAsync.prototype._handlePalette = function(palette) {
+      this._bitmapInfo.palette = palette;
+    };
+    ParserAsync.prototype._simpleTransparency = function() {
+      this._metaData.alpha = true;
+    };
+    ParserAsync.prototype._headersFinished = function() {
+      this.emit("metadata", this._metaData);
+    };
+    ParserAsync.prototype._finished = function() {
+      if (this.errord) {
+        return;
+      }
+      if (!this._inflate) {
+        this.emit("error", "No Inflate block");
+      } else {
+        this._inflate.end();
+      }
+    };
+    ParserAsync.prototype._complete = function(filteredData) {
+      if (this.errord) {
+        return;
+      }
+      let normalisedBitmapData;
+      try {
+        let bitmapData = bitmapper.dataToBitMap(filteredData, this._bitmapInfo);
+        normalisedBitmapData = formatNormaliser(
+          bitmapData,
+          this._bitmapInfo,
+          this._options.skipRescale
+        );
+        bitmapData = null;
+      } catch (ex) {
+        this._handleError(ex);
+        return;
+      }
+      this.emit("parsed", normalisedBitmapData);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/bitpacker.js
+var require_bitpacker = __commonJS({
+  "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
+    "use strict";
+    var constants = require_constants();
+    module.exports = function(dataIn, width, height, options) {
+      let outHasAlpha = [constants.COLORTYPE_COLOR_ALPHA, constants.COLORTYPE_ALPHA].indexOf(
+        options.colorType
+      ) !== -1;
+      if (options.colorType === options.inputColorType) {
+        let bigEndian = (function() {
+          let buffer = new ArrayBuffer(2);
+          new DataView(buffer).setInt16(
+            0,
+            256,
+            true
+            /* littleEndian */
+          );
+          return new Int16Array(buffer)[0] !== 256;
+        })();
+        if (options.bitDepth === 8 || options.bitDepth === 16 && bigEndian) {
+          return dataIn;
+        }
+      }
+      let data = options.bitDepth !== 16 ? dataIn : new Uint16Array(dataIn.buffer);
+      let maxValue = 255;
+      let inBpp = constants.COLORTYPE_TO_BPP_MAP[options.inputColorType];
+      if (inBpp === 4 && !options.inputHasAlpha) {
+        inBpp = 3;
+      }
+      let outBpp = constants.COLORTYPE_TO_BPP_MAP[options.colorType];
+      if (options.bitDepth === 16) {
+        maxValue = 65535;
+        outBpp *= 2;
+      }
+      let outData = Buffer.alloc(width * height * outBpp);
+      let inIndex = 0;
+      let outIndex = 0;
+      let bgColor = options.bgColor || {};
+      if (bgColor.red === void 0) {
+        bgColor.red = maxValue;
+      }
+      if (bgColor.green === void 0) {
+        bgColor.green = maxValue;
+      }
+      if (bgColor.blue === void 0) {
+        bgColor.blue = maxValue;
+      }
+      function getRGBA() {
+        let red;
+        let green;
+        let blue;
+        let alpha = maxValue;
+        switch (options.inputColorType) {
+          case constants.COLORTYPE_COLOR_ALPHA:
+            alpha = data[inIndex + 3];
+            red = data[inIndex];
+            green = data[inIndex + 1];
+            blue = data[inIndex + 2];
+            break;
+          case constants.COLORTYPE_COLOR:
+            red = data[inIndex];
+            green = data[inIndex + 1];
+            blue = data[inIndex + 2];
+            break;
+          case constants.COLORTYPE_ALPHA:
+            alpha = data[inIndex + 1];
+            red = data[inIndex];
+            green = red;
+            blue = red;
+            break;
+          case constants.COLORTYPE_GRAYSCALE:
+            red = data[inIndex];
+            green = red;
+            blue = red;
+            break;
+          default:
+            throw new Error(
+              "input color type:" + options.inputColorType + " is not supported at present"
+            );
+        }
+        if (options.inputHasAlpha) {
+          if (!outHasAlpha) {
+            alpha /= maxValue;
+            red = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.red + alpha * red), 0),
+              maxValue
+            );
+            green = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.green + alpha * green), 0),
+              maxValue
+            );
+            blue = Math.min(
+              Math.max(Math.round((1 - alpha) * bgColor.blue + alpha * blue), 0),
+              maxValue
+            );
+          }
+        }
+        return { red, green, blue, alpha };
+      }
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          let rgba = getRGBA(data, inIndex);
+          switch (options.colorType) {
+            case constants.COLORTYPE_COLOR_ALPHA:
+            case constants.COLORTYPE_COLOR:
+              if (options.bitDepth === 8) {
+                outData[outIndex] = rgba.red;
+                outData[outIndex + 1] = rgba.green;
+                outData[outIndex + 2] = rgba.blue;
+                if (outHasAlpha) {
+                  outData[outIndex + 3] = rgba.alpha;
+                }
+              } else {
+                outData.writeUInt16BE(rgba.red, outIndex);
+                outData.writeUInt16BE(rgba.green, outIndex + 2);
+                outData.writeUInt16BE(rgba.blue, outIndex + 4);
+                if (outHasAlpha) {
+                  outData.writeUInt16BE(rgba.alpha, outIndex + 6);
+                }
+              }
+              break;
+            case constants.COLORTYPE_ALPHA:
+            case constants.COLORTYPE_GRAYSCALE: {
+              let grayscale = (rgba.red + rgba.green + rgba.blue) / 3;
+              if (options.bitDepth === 8) {
+                outData[outIndex] = grayscale;
+                if (outHasAlpha) {
+                  outData[outIndex + 1] = rgba.alpha;
+                }
+              } else {
+                outData.writeUInt16BE(grayscale, outIndex);
+                if (outHasAlpha) {
+                  outData.writeUInt16BE(rgba.alpha, outIndex + 2);
+                }
+              }
+              break;
+            }
+            default:
+              throw new Error("unrecognised color Type " + options.colorType);
+          }
+          inIndex += inBpp;
+          outIndex += outBpp;
+        }
+      }
+      return outData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-pack.js
+var require_filter_pack = __commonJS({
+  "node_modules/pngjs/lib/filter-pack.js"(exports, module) {
+    "use strict";
+    var paethPredictor = require_paeth_predictor();
+    function filterNone(pxData, pxPos, byteWidth, rawData, rawPos) {
+      for (let x = 0; x < byteWidth; x++) {
+        rawData[rawPos + x] = pxData[pxPos + x];
+      }
+    }
+    function filterSumNone(pxData, pxPos, byteWidth) {
+      let sum = 0;
+      let length = pxPos + byteWidth;
+      for (let i = pxPos; i < length; i++) {
+        sum += Math.abs(pxData[i]);
+      }
+      return sum;
+    }
+    function filterSub(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let val = pxData[pxPos + x] - left;
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumSub(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let val = pxData[pxPos + x] - left;
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterUp(pxData, pxPos, byteWidth, rawData, rawPos) {
+      for (let x = 0; x < byteWidth; x++) {
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - up;
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumUp(pxData, pxPos, byteWidth) {
+      let sum = 0;
+      let length = pxPos + byteWidth;
+      for (let x = pxPos; x < length; x++) {
+        let up = pxPos > 0 ? pxData[x - byteWidth] : 0;
+        let val = pxData[x] - up;
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterAvg(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - (left + up >> 1);
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumAvg(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let val = pxData[pxPos + x] - (left + up >> 1);
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    function filterPaeth(pxData, pxPos, byteWidth, rawData, rawPos, bpp) {
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let upleft = pxPos > 0 && x >= bpp ? pxData[pxPos + x - (byteWidth + bpp)] : 0;
+        let val = pxData[pxPos + x] - paethPredictor(left, up, upleft);
+        rawData[rawPos + x] = val;
+      }
+    }
+    function filterSumPaeth(pxData, pxPos, byteWidth, bpp) {
+      let sum = 0;
+      for (let x = 0; x < byteWidth; x++) {
+        let left = x >= bpp ? pxData[pxPos + x - bpp] : 0;
+        let up = pxPos > 0 ? pxData[pxPos + x - byteWidth] : 0;
+        let upleft = pxPos > 0 && x >= bpp ? pxData[pxPos + x - (byteWidth + bpp)] : 0;
+        let val = pxData[pxPos + x] - paethPredictor(left, up, upleft);
+        sum += Math.abs(val);
+      }
+      return sum;
+    }
+    var filters = {
+      0: filterNone,
+      1: filterSub,
+      2: filterUp,
+      3: filterAvg,
+      4: filterPaeth
+    };
+    var filterSums = {
+      0: filterSumNone,
+      1: filterSumSub,
+      2: filterSumUp,
+      3: filterSumAvg,
+      4: filterSumPaeth
+    };
+    module.exports = function(pxData, width, height, options, bpp) {
+      let filterTypes;
+      if (!("filterType" in options) || options.filterType === -1) {
+        filterTypes = [0, 1, 2, 3, 4];
+      } else if (typeof options.filterType === "number") {
+        filterTypes = [options.filterType];
+      } else {
+        throw new Error("unrecognised filter types");
+      }
+      if (options.bitDepth === 16) {
+        bpp *= 2;
+      }
+      let byteWidth = width * bpp;
+      let rawPos = 0;
+      let pxPos = 0;
+      let rawData = Buffer.alloc((byteWidth + 1) * height);
+      let sel = filterTypes[0];
+      for (let y = 0; y < height; y++) {
+        if (filterTypes.length > 1) {
+          let min = Infinity;
+          for (let i = 0; i < filterTypes.length; i++) {
+            let sum = filterSums[filterTypes[i]](pxData, pxPos, byteWidth, bpp);
+            if (sum < min) {
+              sel = filterTypes[i];
+              min = sum;
+            }
+          }
+        }
+        rawData[rawPos] = sel;
+        rawPos++;
+        filters[sel](pxData, pxPos, byteWidth, rawData, rawPos, bpp);
+        rawPos += byteWidth;
+        pxPos += byteWidth;
+      }
+      return rawData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer.js
+var require_packer = __commonJS({
+  "node_modules/pngjs/lib/packer.js"(exports, module) {
+    "use strict";
+    var constants = require_constants();
+    var CrcStream = require_crc();
+    var bitPacker = require_bitpacker();
+    var filter = require_filter_pack();
+    var zlib = __require("zlib");
+    var Packer = module.exports = function(options) {
+      this._options = options;
+      options.deflateChunkSize = options.deflateChunkSize || 32 * 1024;
+      options.deflateLevel = options.deflateLevel != null ? options.deflateLevel : 9;
+      options.deflateStrategy = options.deflateStrategy != null ? options.deflateStrategy : 3;
+      options.inputHasAlpha = options.inputHasAlpha != null ? options.inputHasAlpha : true;
+      options.deflateFactory = options.deflateFactory || zlib.createDeflate;
+      options.bitDepth = options.bitDepth || 8;
+      options.colorType = typeof options.colorType === "number" ? options.colorType : constants.COLORTYPE_COLOR_ALPHA;
+      options.inputColorType = typeof options.inputColorType === "number" ? options.inputColorType : constants.COLORTYPE_COLOR_ALPHA;
+      if ([
+        constants.COLORTYPE_GRAYSCALE,
+        constants.COLORTYPE_COLOR,
+        constants.COLORTYPE_COLOR_ALPHA,
+        constants.COLORTYPE_ALPHA
+      ].indexOf(options.colorType) === -1) {
+        throw new Error(
+          "option color type:" + options.colorType + " is not supported at present"
+        );
+      }
+      if ([
+        constants.COLORTYPE_GRAYSCALE,
+        constants.COLORTYPE_COLOR,
+        constants.COLORTYPE_COLOR_ALPHA,
+        constants.COLORTYPE_ALPHA
+      ].indexOf(options.inputColorType) === -1) {
+        throw new Error(
+          "option input color type:" + options.inputColorType + " is not supported at present"
+        );
+      }
+      if (options.bitDepth !== 8 && options.bitDepth !== 16) {
+        throw new Error(
+          "option bit depth:" + options.bitDepth + " is not supported at present"
+        );
+      }
+    };
+    Packer.prototype.getDeflateOptions = function() {
+      return {
+        chunkSize: this._options.deflateChunkSize,
+        level: this._options.deflateLevel,
+        strategy: this._options.deflateStrategy
+      };
+    };
+    Packer.prototype.createDeflate = function() {
+      return this._options.deflateFactory(this.getDeflateOptions());
+    };
+    Packer.prototype.filterData = function(data, width, height) {
+      let packedData = bitPacker(data, width, height, this._options);
+      let bpp = constants.COLORTYPE_TO_BPP_MAP[this._options.colorType];
+      let filteredData = filter(packedData, width, height, this._options, bpp);
+      return filteredData;
+    };
+    Packer.prototype._packChunk = function(type, data) {
+      let len = data ? data.length : 0;
+      let buf = Buffer.alloc(len + 12);
+      buf.writeUInt32BE(len, 0);
+      buf.writeUInt32BE(type, 4);
+      if (data) {
+        data.copy(buf, 8);
+      }
+      buf.writeInt32BE(
+        CrcStream.crc32(buf.slice(4, buf.length - 4)),
+        buf.length - 4
+      );
+      return buf;
+    };
+    Packer.prototype.packGAMA = function(gamma) {
+      let buf = Buffer.alloc(4);
+      buf.writeUInt32BE(Math.floor(gamma * constants.GAMMA_DIVISION), 0);
+      return this._packChunk(constants.TYPE_gAMA, buf);
+    };
+    Packer.prototype.packIHDR = function(width, height) {
+      let buf = Buffer.alloc(13);
+      buf.writeUInt32BE(width, 0);
+      buf.writeUInt32BE(height, 4);
+      buf[8] = this._options.bitDepth;
+      buf[9] = this._options.colorType;
+      buf[10] = 0;
+      buf[11] = 0;
+      buf[12] = 0;
+      return this._packChunk(constants.TYPE_IHDR, buf);
+    };
+    Packer.prototype.packIDAT = function(data) {
+      return this._packChunk(constants.TYPE_IDAT, data);
+    };
+    Packer.prototype.packIEND = function() {
+      return this._packChunk(constants.TYPE_IEND, null);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer-async.js
+var require_packer_async = __commonJS({
+  "node_modules/pngjs/lib/packer-async.js"(exports, module) {
+    "use strict";
+    var util2 = __require("util");
+    var Stream = __require("stream");
+    var constants = require_constants();
+    var Packer = require_packer();
+    var PackerAsync = module.exports = function(opt) {
+      Stream.call(this);
+      let options = opt || {};
+      this._packer = new Packer(options);
+      this._deflate = this._packer.createDeflate();
+      this.readable = true;
+    };
+    util2.inherits(PackerAsync, Stream);
+    PackerAsync.prototype.pack = function(data, width, height, gamma) {
+      this.emit("data", Buffer.from(constants.PNG_SIGNATURE));
+      this.emit("data", this._packer.packIHDR(width, height));
+      if (gamma) {
+        this.emit("data", this._packer.packGAMA(gamma));
+      }
+      let filteredData = this._packer.filterData(data, width, height);
+      this._deflate.on("error", this.emit.bind(this, "error"));
+      this._deflate.on(
+        "data",
+        function(compressedData) {
+          this.emit("data", this._packer.packIDAT(compressedData));
+        }.bind(this)
+      );
+      this._deflate.on(
+        "end",
+        function() {
+          this.emit("data", this._packer.packIEND());
+          this.emit("end");
+        }.bind(this)
+      );
+      this._deflate.end(filteredData);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/sync-inflate.js
+var require_sync_inflate = __commonJS({
+  "node_modules/pngjs/lib/sync-inflate.js"(exports, module) {
+    "use strict";
+    var assert2 = __require("assert").ok;
+    var zlib = __require("zlib");
+    var util2 = __require("util");
+    var kMaxLength = __require("buffer").kMaxLength;
+    function Inflate(opts) {
+      if (!(this instanceof Inflate)) {
+        return new Inflate(opts);
+      }
+      if (opts && opts.chunkSize < zlib.Z_MIN_CHUNK) {
+        opts.chunkSize = zlib.Z_MIN_CHUNK;
+      }
+      zlib.Inflate.call(this, opts);
+      this._offset = this._offset === void 0 ? this._outOffset : this._offset;
+      this._buffer = this._buffer || this._outBuffer;
+      if (opts && opts.maxLength != null) {
+        this._maxLength = opts.maxLength;
+      }
+    }
+    function createInflate(opts) {
+      return new Inflate(opts);
+    }
+    function _close(engine, callback) {
+      if (callback) {
+        process.nextTick(callback);
+      }
+      if (!engine._handle) {
+        return;
+      }
+      engine._handle.close();
+      engine._handle = null;
+    }
+    Inflate.prototype._processChunk = function(chunk, flushFlag, asyncCb) {
+      if (typeof asyncCb === "function") {
+        return zlib.Inflate._processChunk.call(this, chunk, flushFlag, asyncCb);
+      }
+      let self = this;
+      let availInBefore = chunk && chunk.length;
+      let availOutBefore = this._chunkSize - this._offset;
+      let leftToInflate = this._maxLength;
+      let inOff = 0;
+      let buffers = [];
+      let nread = 0;
+      let error62;
+      this.on("error", function(err) {
+        error62 = err;
+      });
+      function handleChunk(availInAfter, availOutAfter) {
+        if (self._hadError) {
+          return;
+        }
+        let have = availOutBefore - availOutAfter;
+        assert2(have >= 0, "have should not go down");
+        if (have > 0) {
+          let out = self._buffer.slice(self._offset, self._offset + have);
+          self._offset += have;
+          if (out.length > leftToInflate) {
+            out = out.slice(0, leftToInflate);
+          }
+          buffers.push(out);
+          nread += out.length;
+          leftToInflate -= out.length;
+          if (leftToInflate === 0) {
+            return false;
+          }
+        }
+        if (availOutAfter === 0 || self._offset >= self._chunkSize) {
+          availOutBefore = self._chunkSize;
+          self._offset = 0;
+          self._buffer = Buffer.allocUnsafe(self._chunkSize);
+        }
+        if (availOutAfter === 0) {
+          inOff += availInBefore - availInAfter;
+          availInBefore = availInAfter;
+          return true;
+        }
+        return false;
+      }
+      assert2(this._handle, "zlib binding closed");
+      let res;
+      do {
+        res = this._handle.writeSync(
+          flushFlag,
+          chunk,
+          // in
+          inOff,
+          // in_off
+          availInBefore,
+          // in_len
+          this._buffer,
+          // out
+          this._offset,
+          //out_off
+          availOutBefore
+        );
+        res = res || this._writeState;
+      } while (!this._hadError && handleChunk(res[0], res[1]));
+      if (this._hadError) {
+        throw error62;
+      }
+      if (nread >= kMaxLength) {
+        _close(this);
+        throw new RangeError(
+          "Cannot create final Buffer. It would be larger than 0x" + kMaxLength.toString(16) + " bytes"
+        );
+      }
+      let buf = Buffer.concat(buffers, nread);
+      _close(this);
+      return buf;
+    };
+    util2.inherits(Inflate, zlib.Inflate);
+    function zlibBufferSync(engine, buffer) {
+      if (typeof buffer === "string") {
+        buffer = Buffer.from(buffer);
+      }
+      if (!(buffer instanceof Buffer)) {
+        throw new TypeError("Not a string or buffer");
+      }
+      let flushFlag = engine._finishFlushFlag;
+      if (flushFlag == null) {
+        flushFlag = zlib.Z_FINISH;
+      }
+      return engine._processChunk(buffer, flushFlag);
+    }
+    function inflateSync(buffer, opts) {
+      return zlibBufferSync(new Inflate(opts), buffer);
+    }
+    module.exports = exports = inflateSync;
+    exports.Inflate = Inflate;
+    exports.createInflate = createInflate;
+    exports.inflateSync = inflateSync;
+  }
+});
+
+// node_modules/pngjs/lib/sync-reader.js
+var require_sync_reader = __commonJS({
+  "node_modules/pngjs/lib/sync-reader.js"(exports, module) {
+    "use strict";
+    var SyncReader = module.exports = function(buffer) {
+      this._buffer = buffer;
+      this._reads = [];
+    };
+    SyncReader.prototype.read = function(length, callback) {
+      this._reads.push({
+        length: Math.abs(length),
+        // if length < 0 then at most this length
+        allowLess: length < 0,
+        func: callback
+      });
+    };
+    SyncReader.prototype.process = function() {
+      while (this._reads.length > 0 && this._buffer.length) {
+        let read = this._reads[0];
+        if (this._buffer.length && (this._buffer.length >= read.length || read.allowLess)) {
+          this._reads.shift();
+          let buf = this._buffer;
+          this._buffer = buf.slice(read.length);
+          read.func.call(this, buf.slice(0, read.length));
+        } else {
+          break;
+        }
+      }
+      if (this._reads.length > 0) {
+        throw new Error("There are some read requests waitng on finished stream");
+      }
+      if (this._buffer.length > 0) {
+        throw new Error("unrecognised content at end of stream");
+      }
+    };
+  }
+});
+
+// node_modules/pngjs/lib/filter-parse-sync.js
+var require_filter_parse_sync = __commonJS({
+  "node_modules/pngjs/lib/filter-parse-sync.js"(exports) {
+    "use strict";
+    var SyncReader = require_sync_reader();
+    var Filter = require_filter_parse();
+    exports.process = function(inBuffer, bitmapInfo) {
+      let outBuffers = [];
+      let reader = new SyncReader(inBuffer);
+      let filter = new Filter(bitmapInfo, {
+        read: reader.read.bind(reader),
+        write: function(bufferPart) {
+          outBuffers.push(bufferPart);
+        },
+        complete: function() {
+        }
+      });
+      filter.start();
+      reader.process();
+      return Buffer.concat(outBuffers);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/parser-sync.js
+var require_parser_sync = __commonJS({
+  "node_modules/pngjs/lib/parser-sync.js"(exports, module) {
+    "use strict";
+    var hasSyncZlib = true;
+    var zlib = __require("zlib");
+    var inflateSync = require_sync_inflate();
+    if (!zlib.deflateSync) {
+      hasSyncZlib = false;
+    }
+    var SyncReader = require_sync_reader();
+    var FilterSync = require_filter_parse_sync();
+    var Parser = require_parser();
+    var bitmapper = require_bitmapper();
+    var formatNormaliser = require_format_normaliser();
+    module.exports = function(buffer, options) {
+      if (!hasSyncZlib) {
+        throw new Error(
+          "To use the sync capability of this library in old node versions, please pin pngjs to v2.3.0"
+        );
+      }
+      let err;
+      function handleError(_err_) {
+        err = _err_;
+      }
+      let metaData;
+      function handleMetaData(_metaData_) {
+        metaData = _metaData_;
+      }
+      function handleTransColor(transColor) {
+        metaData.transColor = transColor;
+      }
+      function handlePalette(palette) {
+        metaData.palette = palette;
+      }
+      function handleSimpleTransparency() {
+        metaData.alpha = true;
+      }
+      let gamma;
+      function handleGamma(_gamma_) {
+        gamma = _gamma_;
+      }
+      let inflateDataList = [];
+      function handleInflateData(inflatedData2) {
+        inflateDataList.push(inflatedData2);
+      }
+      let reader = new SyncReader(buffer);
+      let parser = new Parser(options, {
+        read: reader.read.bind(reader),
+        error: handleError,
+        metadata: handleMetaData,
+        gamma: handleGamma,
+        palette: handlePalette,
+        transColor: handleTransColor,
+        inflateData: handleInflateData,
+        simpleTransparency: handleSimpleTransparency
+      });
+      parser.start();
+      reader.process();
+      if (err) {
+        throw err;
+      }
+      let inflateData = Buffer.concat(inflateDataList);
+      inflateDataList.length = 0;
+      let inflatedData;
+      if (metaData.interlace) {
+        inflatedData = zlib.inflateSync(inflateData);
+      } else {
+        let rowSize = (metaData.width * metaData.bpp * metaData.depth + 7 >> 3) + 1;
+        let imageSize = rowSize * metaData.height;
+        inflatedData = inflateSync(inflateData, {
+          chunkSize: imageSize,
+          maxLength: imageSize
+        });
+      }
+      inflateData = null;
+      if (!inflatedData || !inflatedData.length) {
+        throw new Error("bad png - invalid inflate data response");
+      }
+      let unfilteredData = FilterSync.process(inflatedData, metaData);
+      inflateData = null;
+      let bitmapData = bitmapper.dataToBitMap(unfilteredData, metaData);
+      unfilteredData = null;
+      let normalisedBitmapData = formatNormaliser(
+        bitmapData,
+        metaData,
+        options.skipRescale
+      );
+      metaData.data = normalisedBitmapData;
+      metaData.gamma = gamma || 0;
+      return metaData;
+    };
+  }
+});
+
+// node_modules/pngjs/lib/packer-sync.js
+var require_packer_sync = __commonJS({
+  "node_modules/pngjs/lib/packer-sync.js"(exports, module) {
+    "use strict";
+    var hasSyncZlib = true;
+    var zlib = __require("zlib");
+    if (!zlib.deflateSync) {
+      hasSyncZlib = false;
+    }
+    var constants = require_constants();
+    var Packer = require_packer();
+    module.exports = function(metaData, opt) {
+      if (!hasSyncZlib) {
+        throw new Error(
+          "To use the sync capability of this library in old node versions, please pin pngjs to v2.3.0"
+        );
+      }
+      let options = opt || {};
+      let packer = new Packer(options);
+      let chunks = [];
+      chunks.push(Buffer.from(constants.PNG_SIGNATURE));
+      chunks.push(packer.packIHDR(metaData.width, metaData.height));
+      if (metaData.gamma) {
+        chunks.push(packer.packGAMA(metaData.gamma));
+      }
+      let filteredData = packer.filterData(
+        metaData.data,
+        metaData.width,
+        metaData.height
+      );
+      let compressedData = zlib.deflateSync(
+        filteredData,
+        packer.getDeflateOptions()
+      );
+      filteredData = null;
+      if (!compressedData || !compressedData.length) {
+        throw new Error("bad png - invalid compressed data response");
+      }
+      chunks.push(packer.packIDAT(compressedData));
+      chunks.push(packer.packIEND());
+      return Buffer.concat(chunks);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/png-sync.js
+var require_png_sync = __commonJS({
+  "node_modules/pngjs/lib/png-sync.js"(exports) {
+    "use strict";
+    var parse3 = require_parser_sync();
+    var pack = require_packer_sync();
+    exports.read = function(buffer, options) {
+      return parse3(buffer, options || {});
+    };
+    exports.write = function(png, options) {
+      return pack(png, options);
+    };
+  }
+});
+
+// node_modules/pngjs/lib/png.js
+var require_png = __commonJS({
+  "node_modules/pngjs/lib/png.js"(exports) {
+    "use strict";
+    var util2 = __require("util");
+    var Stream = __require("stream");
+    var Parser = require_parser_async();
+    var Packer = require_packer_async();
+    var PNGSync = require_png_sync();
+    var PNG2 = exports.PNG = function(options) {
+      Stream.call(this);
+      options = options || {};
+      this.width = options.width | 0;
+      this.height = options.height | 0;
+      this.data = this.width > 0 && this.height > 0 ? Buffer.alloc(4 * this.width * this.height) : null;
+      if (options.fill && this.data) {
+        this.data.fill(0);
+      }
+      this.gamma = 0;
+      this.readable = this.writable = true;
+      this._parser = new Parser(options);
+      this._parser.on("error", this.emit.bind(this, "error"));
+      this._parser.on("close", this._handleClose.bind(this));
+      this._parser.on("metadata", this._metadata.bind(this));
+      this._parser.on("gamma", this._gamma.bind(this));
+      this._parser.on(
+        "parsed",
+        function(data) {
+          this.data = data;
+          this.emit("parsed", data);
+        }.bind(this)
+      );
+      this._packer = new Packer(options);
+      this._packer.on("data", this.emit.bind(this, "data"));
+      this._packer.on("end", this.emit.bind(this, "end"));
+      this._parser.on("close", this._handleClose.bind(this));
+      this._packer.on("error", this.emit.bind(this, "error"));
+    };
+    util2.inherits(PNG2, Stream);
+    PNG2.sync = PNGSync;
+    PNG2.prototype.pack = function() {
+      if (!this.data || !this.data.length) {
+        this.emit("error", "No data provided");
+        return this;
+      }
+      process.nextTick(
+        function() {
+          this._packer.pack(this.data, this.width, this.height, this.gamma);
+        }.bind(this)
+      );
+      return this;
+    };
+    PNG2.prototype.parse = function(data, callback) {
+      if (callback) {
+        let onParsed, onError;
+        onParsed = function(parsedData) {
+          this.removeListener("error", onError);
+          this.data = parsedData;
+          callback(null, this);
+        }.bind(this);
+        onError = function(err) {
+          this.removeListener("parsed", onParsed);
+          callback(err, null);
+        }.bind(this);
+        this.once("parsed", onParsed);
+        this.once("error", onError);
+      }
+      this.end(data);
+      return this;
+    };
+    PNG2.prototype.write = function(data) {
+      this._parser.write(data);
+      return true;
+    };
+    PNG2.prototype.end = function(data) {
+      this._parser.end(data);
+    };
+    PNG2.prototype._metadata = function(metadata) {
+      this.width = metadata.width;
+      this.height = metadata.height;
+      this.emit("metadata", metadata);
+    };
+    PNG2.prototype._gamma = function(gamma) {
+      this.gamma = gamma;
+    };
+    PNG2.prototype._handleClose = function() {
+      if (!this._parser.writable && !this._packer.readable) {
+        this.emit("close");
+      }
+    };
+    PNG2.bitblt = function(src, dst, srcX, srcY, width, height, deltaX, deltaY) {
+      srcX |= 0;
+      srcY |= 0;
+      width |= 0;
+      height |= 0;
+      deltaX |= 0;
+      deltaY |= 0;
+      if (srcX > src.width || srcY > src.height || srcX + width > src.width || srcY + height > src.height) {
+        throw new Error("bitblt reading outside image");
+      }
+      if (deltaX > dst.width || deltaY > dst.height || deltaX + width > dst.width || deltaY + height > dst.height) {
+        throw new Error("bitblt writing outside image");
+      }
+      for (let y = 0; y < height; y++) {
+        src.data.copy(
+          dst.data,
+          (deltaY + y) * dst.width + deltaX << 2,
+          (srcY + y) * src.width + srcX << 2,
+          (srcY + y) * src.width + srcX + width << 2
+        );
+      }
+    };
+    PNG2.prototype.bitblt = function(dst, srcX, srcY, width, height, deltaX, deltaY) {
+      PNG2.bitblt(this, dst, srcX, srcY, width, height, deltaX, deltaY);
+      return this;
+    };
+    PNG2.adjustGamma = function(src) {
+      if (src.gamma) {
+        for (let y = 0; y < src.height; y++) {
+          for (let x = 0; x < src.width; x++) {
+            let idx = src.width * y + x << 2;
+            for (let i = 0; i < 3; i++) {
+              let sample = src.data[idx + i] / 255;
+              sample = Math.pow(sample, 1 / 2.2 / src.gamma);
+              src.data[idx + i] = Math.round(sample * 255);
+            }
+          }
+        }
+        src.gamma = 0;
+      }
+    };
+    PNG2.prototype.adjustGamma = function() {
+      PNG2.adjustGamma(this);
+    };
+  }
+});
+
 // src/server.ts
 import { fileURLToPath } from "node:url";
 
@@ -9764,10 +11858,10 @@ var ZodObject = class _ZodObject extends ZodType {
       catchall: index
     });
   }
-  pick(mask) {
+  pick(mask2) {
     const shape = {};
-    for (const key of util.objectKeys(mask)) {
-      if (mask[key] && this.shape[key]) {
+    for (const key of util.objectKeys(mask2)) {
+      if (mask2[key] && this.shape[key]) {
         shape[key] = this.shape[key];
       }
     }
@@ -9776,10 +11870,10 @@ var ZodObject = class _ZodObject extends ZodType {
       shape: () => shape
     });
   }
-  omit(mask) {
+  omit(mask2) {
     const shape = {};
     for (const key of util.objectKeys(this.shape)) {
-      if (!mask[key]) {
+      if (!mask2[key]) {
         shape[key] = this.shape[key];
       }
     }
@@ -9794,11 +11888,11 @@ var ZodObject = class _ZodObject extends ZodType {
   deepPartial() {
     return deepPartialify(this);
   }
-  partial(mask) {
+  partial(mask2) {
     const newShape = {};
     for (const key of util.objectKeys(this.shape)) {
       const fieldSchema = this.shape[key];
-      if (mask && !mask[key]) {
+      if (mask2 && !mask2[key]) {
         newShape[key] = fieldSchema;
       } else {
         newShape[key] = fieldSchema.optional();
@@ -9809,10 +11903,10 @@ var ZodObject = class _ZodObject extends ZodType {
       shape: () => newShape
     });
   }
-  required(mask) {
+  required(mask2) {
     const newShape = {};
     for (const key of util.objectKeys(this.shape)) {
-      if (mask && !mask[key]) {
+      if (mask2 && !mask2[key]) {
         newShape[key] = this.shape[key];
       } else {
         const fieldSchema = this.shape[key];
@@ -11927,7 +14021,7 @@ var BIGINT_FORMAT_RANGES = {
   int64: [/* @__PURE__ */ BigInt("-9223372036854775808"), /* @__PURE__ */ BigInt("9223372036854775807")],
   uint64: [/* @__PURE__ */ BigInt(0), /* @__PURE__ */ BigInt("18446744073709551615")]
 };
-function pick(schema, mask) {
+function pick(schema, mask2) {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
@@ -11935,29 +14029,29 @@ function pick(schema, mask) {
     throw new Error(".pick() cannot be used on object schemas containing refinements");
   }
   const newShape = {};
-  mirrorShape(newShape, schema, maskedKeys(schema, mask));
+  mirrorShape(newShape, schema, maskedKeys(schema, mask2));
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
 }
-function maskedKeys(schema, mask) {
+function maskedKeys(schema, mask2) {
   const raw = sourceShape(schema);
   const keys = [];
-  for (const key of Reflect.ownKeys(mask)) {
+  for (const key of Reflect.ownKeys(mask2)) {
     if (!Object.getOwnPropertyDescriptor(raw, key)?.enumerable) {
       throw new Error(`Unrecognized key: "${String(key)}"`);
     }
-    if (mask[key])
+    if (mask2[key])
       keys.push(key);
   }
   return keys;
 }
-function omit(schema, mask) {
+function omit(schema, mask2) {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
     throw new Error(".omit() cannot be used on object schemas containing refinements");
   }
-  const omitted = new Set(maskedKeys(schema, mask));
+  const omitted = new Set(maskedKeys(schema, mask2));
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)).filter((key) => !omitted.has(key)));
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
@@ -12009,20 +14103,20 @@ function merge(a, b) {
   });
   return clone(a, def);
 }
-function partial(Class2, schema, mask, name = "partial") {
+function partial(Class2, schema, mask2, name = "partial") {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
     throw new Error(`.${name}() cannot be used on object schemas containing refinements`);
   }
-  const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
+  const selected = mask2 ? new Set(maskedKeys(schema, mask2)) : void 0;
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), Class2 && ((value, key) => selected && !selected.has(key) ? value : new Class2({ type: "optional", innerType: value })));
   return clone(schema, mergeDefs(schema._zod.def, { shape: newShape, checks: [] }));
 }
-function required(Class2, schema, mask) {
-  const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
+function required(Class2, schema, mask2) {
+  const selected = mask2 ? new Set(maskedKeys(schema, mask2)) : void 0;
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key) => (
     // overwrite with non-optional
@@ -29626,11 +31720,11 @@ var ZodObject2 = /* @__PURE__ */ $constructor("ZodObject", (inst, def) => {
   merge(other) {
     return util_exports.merge(this, other);
   },
-  pick(mask) {
-    return util_exports.pick(this, mask);
+  pick(mask2) {
+    return util_exports.pick(this, mask2);
   },
-  omit(mask) {
-    return util_exports.omit(this, mask);
+  omit(mask2) {
+    return util_exports.omit(this, mask2);
   },
   partial(...args) {
     return util_exports.partial(ZodOptional2, this, args[0]);
@@ -36657,6 +38751,10 @@ var StdioServerTransport = class {
   }
 };
 
+// src/core/module.ts
+import { homedir as homedir2 } from "node:os";
+import { join as join2 } from "node:path";
+
 // src/core/nhost-auth.ts
 function nhostServiceUrl(service, subdomain, region, port = "") {
   return `https://${subdomain}.${service}.${region}.nhost.run${port ? `:${port}` : ""}/v1`;
@@ -36745,6 +38843,11 @@ function hasuraRole(token) {
   if (roles.includes("staff")) return "staff";
   throw new Error("The staff token's account has no staff or admin role.");
 }
+function jwtUserId(token) {
+  const claims = jwtPayload(token)?.[HASURA_CLAIMS];
+  const id = claims?.["x-hasura-user-id"];
+  return typeof id === "string" && id ? id : null;
+}
 
 // src/core/backend.ts
 var BackendError = class extends Error {
@@ -36757,7 +38860,8 @@ var BackendError = class extends Error {
 function backendUrls(subdomain, region, port = "") {
   return {
     graphqlUrl: `${nhostServiceUrl("hasura", subdomain, region, port)}/graphql`,
-    storageUrl: nhostServiceUrl("storage", subdomain, region, port)
+    storageUrl: nhostServiceUrl("storage", subdomain, region, port),
+    functionsUrl: nhostServiceUrl("functions", subdomain, region, port)
   };
 }
 function hasuraErrorMessage(errors) {
@@ -36832,6 +38936,74 @@ var BackendClient = class {
       };
     }
   }
+  /**
+   * Calls a Nhost Function (`POST <functions>/<name>`) with the staff token and returns what it
+   * answered, error statuses included: the caller maps the Function's error codes. A 401 renews
+   * the token and sends the call once more. `timeoutMs` bounds the whole call.
+   */
+  async callFunction(name, body, timeoutMs) {
+    const url2 = `${this.urls.functionsUrl}/${name}`;
+    for (let attempt = 0; ; attempt++) {
+      let res;
+      try {
+        res = await this.send(url2, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+      } catch (error62) {
+        const reason = error62 instanceof Error ? error62.message : String(error62);
+        const timedOut = error62 instanceof Error && (error62.name === "TimeoutError" || error62.name === "AbortError");
+        throw new BackendError(
+          0,
+          timedOut ? `Function ${name}: no answer within ${Math.round(timeoutMs / 1e3)} s` : `Function ${name}: could not reach the backend (${reason})`
+        );
+      }
+      if (res.status === 401 && attempt === 0) {
+        this.session.invalidate();
+        continue;
+      }
+      const text = await res.text().catch(() => "");
+      let json2 = null;
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json2 = parsed;
+      } catch {
+      }
+      return { status: res.status, body: json2, retryAfter: res.headers.get("retry-after") };
+    }
+  }
+  /**
+   * Uploads one file to a Storage bucket (`POST <storage>/files`, multipart `bucket-id`, `file[]`,
+   * `metadata[]`, as Support's upload through nhost-js) and returns its id.
+   */
+  async upload(bucketId, bytes, file2) {
+    const url2 = `${this.urls.storageUrl}/files`;
+    for (let attempt = 0; ; attempt++) {
+      const form = new FormData();
+      form.append("bucket-id", bucketId);
+      form.append("file[]", new Blob([new Uint8Array(bytes)], { type: file2.mimeType }), file2.name);
+      form.append("metadata[]", new Blob([JSON.stringify({ name: file2.name })], { type: "application/json" }), "");
+      const res = await this.send(url2, { method: "POST", body: form });
+      if (res.status === 401 && attempt === 0) {
+        this.session.invalidate();
+        continue;
+      }
+      const json2 = await res.json().catch(() => null);
+      if (!res.ok) {
+        const detail = typeof json2?.error === "string" ? json2.error : json2?.error?.message;
+        throw new BackendError(res.status, `Storage upload of ${file2.name}: HTTP ${res.status}${detail ? ` ${detail}` : ""}`);
+      }
+      const id = json2?.processedFiles?.[0]?.id ?? json2?.id;
+      if (!id) throw new BackendError(res.status, `Storage upload of ${file2.name}: no file id in the response`);
+      return { id };
+    }
+  }
+  /** The Hasura user id of the staff member who logged in (`created_by` of what the plugin inserts). */
+  async userId() {
+    return jwtUserId(await this.session.token());
+  }
 };
 
 // src/core/config.ts
@@ -36886,6 +39058,9 @@ function loadConfig(env = process.env, loginCommand) {
 }
 
 // src/core/module.ts
+function workDirPath(env = process.env) {
+  return env.TWINFIT_SUPPORT_WORK_DIR || join2(homedir2(), ".cache", "twinfit-support", "drafts");
+}
 function createContext(loginCommand) {
   let backend = null;
   return {
@@ -36895,7 +39070,8 @@ function createContext(loginCommand) {
         backend = new BackendClient(backendUrls(config2.nhostSubdomain, config2.nhostRegion, config2.nhostPort), new StaffSession(config2));
       }
       return backend;
-    }
+    },
+    workDir: () => workDirPath(process.env)
   };
 }
 function jsonResult(value) {
@@ -36943,6 +39119,26 @@ var PluginImagesGetExercise = operation(`query PluginImagesGetExercise($exoId: I
   ) {
     id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id created_at params
   }
+}`);
+var IMAGE_ROW_FIELDS = "id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at";
+var PluginImagesGetImages = operation(
+  `query PluginImagesGetImages($ids: [uuid!]!) {
+  images_exercise_images(where: { id: { _in: $ids } }) { ${IMAGE_ROW_FIELDS} }
+}`
+);
+var PluginImagesLiveFrames = operation(`query PluginImagesLiveFrames($styleId: uuid!, $exoId: Int!, $subject: String!) {
+  images_exercise_images(
+    where: { style_id: { _eq: $styleId }, exo_id: { _eq: $exoId }, subject: { _eq: $subject }, active: { _eq: true } }
+    order_by: [{ position: asc }]
+  ) { ${IMAGE_ROW_FIELDS} }
+}`);
+var PluginImagesInsertCandidate = operation(`mutation PluginImagesInsertCandidate($object: images_exercise_images_insert_input!) {
+  insert_images_exercise_images_one(object: $object) { ${IMAGE_ROW_FIELDS} }
+}`);
+var PluginImagesPublishSequence = operation(`mutation PluginImagesPublishSequence($startId: uuid!, $endId: uuid!, $midId: uuid) {
+  images_publish_exercise_sequence(
+    args: { p_start_image_id: $startId, p_end_image_id: $endId, p_mid_image_id: $midId }
+  ) { ${IMAGE_ROW_FIELDS} }
 }`);
 
 // src/modules/images/board.ts
@@ -37028,6 +39224,950 @@ function buildBoard(data) {
   return data.catalog_exercises.map((ex) => toBoardItem(ex, byExo.get(ex.exo_id) ?? [], options.get(ex.exo_id)));
 }
 
+// src/modules/images/check.ts
+import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+import { basename as basename2, dirname as dirname3, extname as extname2, join as join4 } from "node:path";
+
+// src/modules/images/png.ts
+var import_pngjs = __toESM(require_png(), 1);
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function isPng(bytes) {
+  return bytes.length >= 8 && PNG_SIGNATURE.every((byte, i) => bytes[i] === byte);
+}
+function decodePng(bytes, label = "image") {
+  if (!isPng(bytes)) throw new Error(`${label} is not a PNG file.`);
+  const png = import_pngjs.PNG.sync.read(bytes);
+  return { width: png.width, height: png.height, data: png.data };
+}
+function encodePng(image) {
+  const png = new import_pngjs.PNG({ width: image.width, height: image.height });
+  image.data.copy(png.data);
+  return import_pngjs.PNG.sync.write(png, { colorType: 6 });
+}
+function blank(width, height) {
+  return { width, height, data: Buffer.alloc(width * height * 4) };
+}
+function downscale(image, width) {
+  if (width >= image.width) return image;
+  const scale = image.width / width;
+  const height = Math.max(1, Math.round(image.height / scale));
+  const out = blank(width, height);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.floor(y * scale);
+    const y1 = Math.min(image.height, Math.max(y0 + 1, Math.floor((y + 1) * scale)));
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.floor(x * scale);
+      const x1 = Math.min(image.width, Math.max(x0 + 1, Math.floor((x + 1) * scale)));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let count = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        for (let sx = x0; sx < x1; sx++) {
+          const i = (sy * image.width + sx) * 4;
+          const alpha = image.data[i + 3];
+          r += image.data[i] * alpha;
+          g += image.data[i + 1] * alpha;
+          b += image.data[i + 2] * alpha;
+          a += alpha;
+          count++;
+        }
+      }
+      const o = (y * width + x) * 4;
+      if (a > 0) {
+        out.data[o] = Math.round(r / a);
+        out.data[o + 1] = Math.round(g / a);
+        out.data[o + 2] = Math.round(b / a);
+      }
+      out.data[o + 3] = Math.round(a / count);
+    }
+  }
+  return out;
+}
+
+// src/modules/images/analysis.ts
+var MASK_ALPHA = 128;
+var SOLID_ALPHA = 230;
+var CLEAR_ALPHA = 8;
+var alphaAt = (image, x, y) => image.data[(y * image.width + x) * 4 + 3];
+function transparency(image) {
+  const patch = Math.max(1, Math.min(8, Math.floor(Math.min(image.width, image.height) / 4)));
+  const corner = (cx, cy) => {
+    let sum = 0;
+    for (let y = cy; y < cy + patch; y++) for (let x = cx; x < cx + patch; x++) sum += alphaAt(image, x, y);
+    return Math.round(sum / (patch * patch));
+  };
+  const corners = [
+    corner(0, 0),
+    corner(image.width - patch, 0),
+    corner(0, image.height - patch),
+    corner(image.width - patch, image.height - patch)
+  ];
+  const border = Math.max(1, Math.round(Math.min(image.width, image.height) * 0.02));
+  let borderTotal = 0;
+  let borderFilled = 0;
+  let clear = 0;
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const a = alphaAt(image, x, y);
+      if (a <= CLEAR_ALPHA) clear++;
+      if (x < border || y < border || x >= image.width - border || y >= image.height - border) {
+        borderTotal++;
+        if (a > CLEAR_ALPHA) borderFilled++;
+      }
+    }
+  }
+  return {
+    corners_alpha: corners,
+    border_non_transparent: round3(borderFilled / borderTotal),
+    transparent_share: round3(clear / (image.width * image.height)),
+    background_transparent: corners.every((a) => a <= CLEAR_ALPHA)
+  };
+}
+function nearSolid(image, x, y, radius) {
+  for (let dy = -radius; dy <= radius; dy++) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= image.height) continue;
+    for (let dx = -radius; dx <= radius; dx++) {
+      const xx = x + dx;
+      if (xx < 0 || xx >= image.width) continue;
+      if (alphaAt(image, xx, yy) >= SOLID_ALPHA) return true;
+    }
+  }
+  return false;
+}
+function shadowPixels(image) {
+  let bottom = -1;
+  for (let y = image.height - 1; y >= 0 && bottom < 0; y--) {
+    for (let x = 0; x < image.width; x++) {
+      if (alphaAt(image, x, y) > CLEAR_ALPHA) {
+        bottom = y;
+        break;
+      }
+    }
+  }
+  if (bottom < 0) return [];
+  const top = Math.max(0, bottom - Math.round(image.height * 0.12));
+  const found = [];
+  for (let y = top; y <= bottom; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const a = alphaAt(image, x, y);
+      if (a > CLEAR_ALPHA && a < SOLID_ALPHA && !nearSolid(image, x, y, 2)) found.push(y * image.width + x);
+    }
+  }
+  return found;
+}
+function floorShadow(image) {
+  const found = shadowPixels(image);
+  const minimum = Math.max(50, Math.round(image.width * image.height * 5e-4));
+  if (!found.length) return { detected: false, pixels: 0, box: null, mean_alpha: null };
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -1;
+  let maxY = -1;
+  let alpha = 0;
+  for (const p of found) {
+    const x = p % image.width;
+    const y = Math.floor(p / image.width);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+    alpha += image.data[p * 4 + 3];
+  }
+  return {
+    detected: found.length >= minimum,
+    pixels: found.length,
+    box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
+    mean_alpha: Math.round(alpha / found.length)
+  };
+}
+function removeFloorShadow(image) {
+  const found = shadowPixels(image);
+  const data = Buffer.from(image.data);
+  for (const p of found) data[p * 4 + 3] = 0;
+  return { image: { width: image.width, height: image.height, data }, cleared: found.length };
+}
+function regionBox(region, width, height) {
+  let box;
+  if ("band" in region) {
+    const w = Math.round(width * region.size);
+    const h = Math.round(height * region.size);
+    box = region.band === "bottom" ? { x: 0, y: height - h, width, height: h } : region.band === "top" ? { x: 0, y: 0, width, height: h } : region.band === "left" ? { x: 0, y: 0, width: w, height } : { x: width - w, y: 0, width: w, height };
+  } else {
+    box = {
+      x: Math.round(region.box.x * width),
+      y: Math.round(region.box.y * height),
+      width: Math.round(region.box.width * width),
+      height: Math.round(region.box.height * height)
+    };
+  }
+  const x = Math.min(Math.max(0, box.x), width - 1);
+  const y = Math.min(Math.max(0, box.y), height - 1);
+  return {
+    x,
+    y,
+    width: Math.max(1, Math.min(box.width, width - x)),
+    height: Math.max(1, Math.min(box.height, height - y))
+  };
+}
+function mask(image) {
+  const bits = new Uint8Array(image.width * image.height);
+  for (let i = 0; i < bits.length; i++) bits[i] = image.data[i * 4 + 3] >= MASK_ALPHA ? 1 : 0;
+  return { width: image.width, height: image.height, bits };
+}
+function shrink(m, factor) {
+  const width = Math.ceil(m.width / factor);
+  const height = Math.ceil(m.height / factor);
+  const bits = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let set2 = 0;
+      let total = 0;
+      for (let sy = y * factor; sy < Math.min(m.height, (y + 1) * factor); sy++) {
+        for (let sx = x * factor; sx < Math.min(m.width, (x + 1) * factor); sx++) {
+          set2 += m.bits[sy * m.width + sx];
+          total++;
+        }
+      }
+      bits[y * width + x] = set2 * 2 >= total ? 1 : 0;
+    }
+  }
+  return { width, height, bits };
+}
+function mismatch(start, frame, box, dx, dy) {
+  let diff = 0;
+  for (let y = box.y; y < box.y + box.height; y++) {
+    const fy = y + dy;
+    for (let x = box.x; x < box.x + box.width; x++) {
+      const fx = x + dx;
+      const f = fx >= 0 && fy >= 0 && fx < frame.width && fy < frame.height ? frame.bits[fy * frame.width + fx] : 0;
+      if (f !== start.bits[y * start.width + x]) diff++;
+    }
+  }
+  return diff;
+}
+function staticShift(start, frame, region, maxShift = 48) {
+  if (start.width !== frame.width || start.height !== frame.height) {
+    throw new Error(
+      `Frames of different sizes (${start.width}\xD7${start.height} and ${frame.width}\xD7${frame.height}) cannot be compared.`
+    );
+  }
+  const box = regionBox(region, start.width, start.height);
+  const s = mask(start);
+  const f = mask(frame);
+  let drawn = 0;
+  for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) drawn += s.bits[y * s.width + x];
+  if (drawn === 0) {
+    return {
+      dx: 0,
+      dy: 0,
+      mismatch_before: 0,
+      mismatch_after: 0,
+      aligned: true,
+      correction: { dx: 0, dy: 0 },
+      region: box,
+      note: "The Start has nothing drawn in this region: nothing to compare."
+    };
+  }
+  const factor = 4;
+  const sc = shrink(s, factor);
+  const fc = shrink(f, factor);
+  const cbox = regionBox(
+    { box: { x: box.x / start.width, y: box.y / start.height, width: box.width / start.width, height: box.height / start.height } },
+    sc.width,
+    sc.height
+  );
+  const range = Math.ceil(maxShift / factor);
+  let best = { dx: 0, dy: 0, score: mismatch(sc, fc, cbox, 0, 0) };
+  for (let dy = -range; dy <= range; dy++) {
+    for (let dx = -range; dx <= range; dx++) {
+      const score = mismatch(sc, fc, cbox, dx, dy);
+      if (score < best.score || score === best.score && Math.abs(dx) + Math.abs(dy) < Math.abs(best.dx) + Math.abs(best.dy)) {
+        best = { dx, dy, score };
+      }
+    }
+  }
+  const before = mismatch(s, f, box, 0, 0);
+  let fine = { dx: 0, dy: 0, score: before };
+  const consider = (dx, dy) => {
+    if (Math.abs(dx) > maxShift || Math.abs(dy) > maxShift) return;
+    const score = mismatch(s, f, box, dx, dy);
+    if (score < fine.score || score === fine.score && Math.abs(dx) + Math.abs(dy) < Math.abs(fine.dx) + Math.abs(fine.dy)) {
+      fine = { dx, dy, score };
+    }
+  };
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) consider(best.dx * factor + dx, best.dy * factor + dy);
+  return {
+    dx: fine.dx,
+    dy: fine.dy,
+    mismatch_before: round3(before / drawn),
+    mismatch_after: round3(fine.score / drawn),
+    aligned: Math.abs(fine.dx) <= 1 && Math.abs(fine.dy) <= 1,
+    correction: { dx: -fine.dx || 0, dy: -fine.dy || 0 },
+    region: box
+  };
+}
+function translate(image, dx, dy) {
+  const out = blank(image.width, image.height);
+  for (let y = 0; y < image.height; y++) {
+    const sy = y - dy;
+    if (sy < 0 || sy >= image.height) continue;
+    for (let x = 0; x < image.width; x++) {
+      const sx = x - dx;
+      if (sx < 0 || sx >= image.width) continue;
+      image.data.copy(out.data, (y * image.width + x) * 4, (sy * image.width + sx) * 4, (sy * image.width + sx) * 4 + 4);
+    }
+  }
+  return out;
+}
+function round3(value) {
+  return Math.round(value * 1e3) / 1e3;
+}
+
+// src/modules/images/data.ts
+async function defaultStyle(backend) {
+  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
+  const style = styles.find((s) => s.is_default) ?? styles[0];
+  if (!style) throw new Error("The backend has no image style.");
+  return style;
+}
+async function styleByCode(backend, code) {
+  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
+  const style = styles.find((s) => s.code === code);
+  if (!style) throw new Error(`The backend has no image style ${code}.`);
+  return style;
+}
+async function styleById(backend, id) {
+  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
+  const style = styles.find((s) => s.id === id);
+  if (!style) throw new Error(`The backend has no image style with id ${id}.`);
+  return style;
+}
+async function getExercise(backend, exoId, styleId) {
+  const data = await backend.graphql(PluginImagesGetExercise, { exoId, styleId });
+  const exercise = data.catalog_exercises[0];
+  if (!exercise) throw new Error(`Exercise #${exoId} not found in the catalog.`);
+  const images = data.images_exercise_images;
+  const description = englishDescription(exercise.localizations) || null;
+  return {
+    ...toBoardItem(exercise, images, data.images_exercise_options_by_pk?.two_frames, description),
+    images
+  };
+}
+async function imagesById(backend, ids) {
+  if (!ids.length) return /* @__PURE__ */ new Map();
+  const { images_exercise_images: rows } = await backend.graphql(PluginImagesGetImages, { ids: [...new Set(ids)] });
+  return new Map(rows.map((row) => [row.id, row]));
+}
+function frameOf(image) {
+  if (image.position != null) return image.position;
+  const target = image.params?.target_position;
+  return typeof target === "number" && [0, 1, 2].includes(target) ? target : null;
+}
+
+// src/modules/images/workdir.ts
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { basename, dirname as dirname2, extname, join as join3 } from "node:path";
+var POSITION_SLUG = { 0: "start", 1: "mid", 2: "end" };
+function exerciseDir(workDir, exoId, subject) {
+  const dir = join3(workDir, String(exoId), subject);
+  mkdirSync2(dir, { recursive: true });
+  return dir;
+}
+function stamp(date5 = /* @__PURE__ */ new Date()) {
+  return date5.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+}
+function sidecarPath(pngPath) {
+  return join3(dirname2(pngPath), `${basename(pngPath, extname(pngPath))}.json`);
+}
+function freePath(path) {
+  if (!existsSync2(path)) return path;
+  const ext = extname(path);
+  const stem = path.slice(0, path.length - ext.length);
+  for (let i = 2; ; i++) {
+    const candidate = `${stem}-${i}${ext}`;
+    if (!existsSync2(candidate)) return candidate;
+  }
+}
+function writeFrame(path, png, meta3) {
+  const target = freePath(path);
+  mkdirSync2(dirname2(target), { recursive: true });
+  writeFileSync2(target, png, { flag: "wx" });
+  if (meta3) writeFileSync2(sidecarPath(target), `${JSON.stringify(meta3, null, 2)}
+`);
+  return target;
+}
+function readMeta(pngPath) {
+  const path = sidecarPath(pngPath);
+  if (!existsSync2(path)) return null;
+  return JSON.parse(readFileSync2(path, "utf8"));
+}
+
+// src/modules/images/check.ts
+async function loadStored(backend, workDir, imageId) {
+  const row = (await imagesById(backend, [imageId])).get(imageId);
+  if (!row) throw new Error(`No exercise image has the id ${imageId}.`);
+  const position = frameOf(row);
+  const path = join4(exerciseDir(workDir, row.exo_id, row.subject), `stored-${POSITION_SLUG[position ?? -1] ?? "frame"}-${row.id}.png`);
+  const meta3 = {
+    kind: "stored",
+    exo_id: row.exo_id,
+    subject: row.subject,
+    position: position ?? 0,
+    created_at: row.created_at,
+    style_code: null,
+    model: row.model,
+    prompt: row.prompt,
+    params: row.params,
+    usage: null,
+    inputs: [],
+    image_id: row.id,
+    file_id: row.file_id
+  };
+  if (existsSync3(path)) return { source: `image ${imageId}`, path, image: decodePng(readFileSync3(path), path), meta: meta3 };
+  const { bytes } = await backend.file(row.file_id, { f: "png" });
+  if (!isPng(bytes)) {
+    throw new Error(`Storage did not convert image ${imageId} to PNG (f=png): the project's Storage is older than the plugin expects.`);
+  }
+  const image = decodePng(bytes, `Image ${imageId}`);
+  return { source: `image ${imageId}`, path: writeFrame(path, bytes, meta3), image, meta: meta3 };
+}
+function loadLocal(path) {
+  if (!existsSync3(path)) throw new Error(`No file at ${path}.`);
+  return { source: path, path, image: decodePng(readFileSync3(path), path), meta: readMeta(path) };
+}
+function staticRegion(args) {
+  if (args.static_box) return { box: args.static_box };
+  if (args.static_band) return { band: args.static_band, size: args.band_size ?? 0.2 };
+  return null;
+}
+async function checkFrames(backend, workDir, args) {
+  for (const frame of args.frames) {
+    if (Boolean(frame.path) === Boolean(frame.image_id)) throw new Error("Each frame is either a local path or an image_id, not both.");
+  }
+  const loaded = [];
+  for (const frame of args.frames) {
+    loaded.push(frame.path ? loadLocal(frame.path) : await loadStored(backend(), workDir, frame.image_id));
+  }
+  const region = staticRegion(args);
+  const start = loaded[0];
+  const reports = loaded.map((frame, index) => ({
+    index,
+    role: index === 0 ? "reference (Start)" : "frame",
+    source: frame.source,
+    path: frame.path,
+    size: `${frame.image.width}\xD7${frame.image.height}`,
+    transparency: transparency(frame.image),
+    floor_shadow: floorShadow(frame.image),
+    static_shift: region && index > 0 ? staticShift(start.image, frame.image, region, args.max_shift ?? 48) : void 0
+  }));
+  const previews = [];
+  const written = [];
+  for (const fix of args.fixes ?? []) {
+    const frame = loaded[fix.frame];
+    if (!frame) throw new Error(`fixes: there is no frame ${fix.frame} (frames are numbered from 0).`);
+    if (!fix.translate && !fix.remove_shadow) continue;
+    let image = frame.image;
+    const applied = [];
+    if (fix.remove_shadow) {
+      const result = removeFloorShadow(image);
+      image = result.image;
+      applied.push({ remove_shadow: { cleared_pixels: result.cleared } });
+    }
+    if (fix.translate && (fix.translate.dx || fix.translate.dy)) {
+      image = translate(image, fix.translate.dx, fix.translate.dy);
+      applied.push({ translate: { dx: fix.translate.dx, dy: fix.translate.dy } });
+    }
+    const meta3 = frame.meta ? {
+      ...frame.meta,
+      kind: "fix",
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      fixed_from: frame.path,
+      fixes: [...frame.meta.fixes ?? [], ...applied]
+    } : null;
+    const dir = frame.meta ? exerciseDir(workDir, frame.meta.exo_id, frame.meta.subject) : dirname3(frame.path);
+    const target = join4(dir, `${basename2(frame.path, extname2(frame.path))}-fixed.png`);
+    const path = writeFrame(target, encodePng(image), meta3);
+    written.push({ frame: fix.frame, path, applied, saveable: meta3 != null });
+    previews.push({ type: "text", text: `fixed frame ${fix.frame} \xB7 ${path}` });
+    previews.push({ type: "image", data: encodePng(downscale(image, args.preview_width ?? 512)).toString("base64"), mimeType: "image/png" });
+  }
+  const summary = {
+    static_region: region ?? "not given: no shift check (name a band or a box of the static support or the planted feet)",
+    frames: reports,
+    fixes: written,
+    note: "static_shift.dx/dy is how far the static region moved against the Start; apply static_shift.correction as a translate fix only to frames with no equipment in that region (otherwise regenerate). Fixed files are new local files; frames without a sidecar cannot be saved as candidates."
+  };
+  return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }, ...previews] };
+}
+function registerCheckFrames(server2, ctx2) {
+  server2.registerTool(
+    "images_check_frames",
+    {
+      title: "Check and fix frames locally",
+      description: "Checks a sequence of frames locally (pure JS, nothing uploaded): per frame the background transparency (corner alpha), a floor shadow (semi-transparent pixels near the floor that touch no solid pixel) and, with a static region (a band such as bottom for planted feet, or a box around a machine), how far that region moved against the first frame (the Start), with the best dx/dy. Frames are local PNG paths (drafts) or exercise image ids (downloaded as PNG to the work folder). Optional fixes write NEW local files (translate by dx/dy, remove the floor shadow); inputs are never overwritten.",
+      inputSchema: {
+        frames: external_exports.array(external_exports.object({ path: external_exports.string().optional(), image_id: external_exports.string().uuid().optional() })).min(1).max(6).describe("The first frame is the reference (the Start); each is a local PNG path or an exercise image id"),
+        static_band: external_exports.enum(["bottom", "top", "left", "right"]).optional().describe("A band along one side that must not move"),
+        band_size: external_exports.number().min(0.02).max(0.9).default(0.2).describe("Band thickness, fraction of the image"),
+        static_box: external_exports.object({
+          x: external_exports.number().min(0).max(1),
+          y: external_exports.number().min(0).max(1),
+          width: external_exports.number().min(0).max(1),
+          height: external_exports.number().min(0).max(1)
+        }).optional().describe("A box that must not move (fractions of the image), e.g. around a machine; wins over static_band"),
+        max_shift: external_exports.number().int().min(1).max(200).default(48).describe("Largest shift searched, in pixels"),
+        fixes: external_exports.array(
+          external_exports.object({
+            frame: external_exports.number().int().min(0),
+            translate: external_exports.object({ dx: external_exports.number().int(), dy: external_exports.number().int() }).optional(),
+            remove_shadow: external_exports.boolean().optional()
+          })
+        ).optional().describe("Fixes to write as new files: frame index, translate by dx/dy pixels, remove the floor shadow"),
+        preview_width: external_exports.number().int().min(128).max(1024).default(512)
+      }
+    },
+    (args) => safely(() => checkFrames(() => ctx2.backend(), ctx2.workDir(), args))
+  );
+}
+
+// src/modules/images/draft.ts
+import { join as join5 } from "node:path";
+var DRAFT_FUNCTION = "admin-image-draft";
+var DRAFT_TIMEOUT_MS = 2e5;
+function draftErrorMessage(res) {
+  const body = res.body ?? {};
+  const said = body.error ? ` (${body.error})` : "";
+  const nothing = "Nothing was generated or stored.";
+  switch (body.code) {
+    case "openai_not_configured":
+      return `The backend has no OpenAI key: OPENAI_API_KEY is not set (a local stack with the dummy key, or the Nhost secret is missing). ${nothing}`;
+    case "openai_key_rejected":
+      return `OpenAI refused the backend's key (OPENAI_API_KEY): it must be replaced in the Nhost secrets by an admin. ${nothing}`;
+    case "openai_busy":
+      return `OpenAI's rate limit was hit${res.retryAfter ? `; retry after ${res.retryAfter} s` : "; retry in a minute"}. ${nothing}`;
+    case "openai_timeout":
+      return `OpenAI did not answer within the backend's 165 s limit. Retry, ask for n: 1, or a lower quality. ${nothing}`;
+    case "openai_rejected":
+      return `OpenAI refused the request${body.openai_code ? ` [${body.openai_code}]` : ""}: ${body.error ?? "no reason given"}. Retrying the same prompt and inputs fails the same way: change the prompt (moderation) or the inputs.`;
+    case "openai_no_image":
+    case "openai_unavailable":
+      return `OpenAI failed or returned no image${said}. Retry.`;
+    case "response_too_large":
+      return `A generated image is larger than a Function response may be (6 MB)${said}. Retry with n: 1.`;
+    case "input_not_found":
+      return `Storage has no file for these inputs: ${(body.missing ?? []).join(", ") || "(not listed)"}. Pass exercise image ids or Storage file ids that exist.`;
+    case "input_not_allowed":
+      return `An input is not a file of bucket exercise-images${said}. Only frames, character sheets, supports, equipment, style references and logos can be inputs.`;
+    case "input_unsupported_type":
+      return `An input is not a PNG, WebP or JPEG image${said}.`;
+    case "inputs_too_large":
+      return `The inputs weigh more than 50 MiB together${said}. Send fewer references.`;
+    case "invalid_quality":
+      return `This quality is not accepted by the style's model${body.qualities?.length ? `; use one of: ${body.qualities.join(", ")}` : ""}${said}.`;
+    case "invalid_prompt":
+    case "invalid_inputs":
+    case "invalid_n":
+    case "invalid_style_code":
+    case "invalid_json":
+      return `The draft request was refused [${body.code}]${said}. ${nothing}`;
+    case "style_not_found":
+    case "style_invalid":
+      return `The image style cannot be used [${body.code}]${said}: check the default style's params in Support.`;
+    case "storage_unavailable":
+      return `The backend could not download the inputs from Storage${said}. Retry.`;
+    case "internal_error":
+      return `The backend failed (internal error; the detail is in the Function's log). Retry once, then report it.`;
+  }
+  if (res.status === 401) return "The backend refused the staff token (401): run the plugin's login again.";
+  if (res.status === 403) return "Drafting frames needs a staff or admin account (403).";
+  if (res.status === 404 && !res.body) {
+    return `The backend has no ${DRAFT_FUNCTION} Function (404): it ships with backend 2.14.0, which is not deployed on this project yet.`;
+  }
+  return `${DRAFT_FUNCTION} failed: HTTP ${res.status}${said}.`;
+}
+async function resolveInputs(backend, ids) {
+  const images = await imagesById(backend, ids);
+  return ids.map((id) => {
+    const image = images.get(id);
+    if (!image) return { id, kind: "file", file_id: id };
+    return {
+      id,
+      kind: "image",
+      file_id: image.file_id,
+      image: {
+        exo_id: image.exo_id,
+        subject: image.subject,
+        frame: frameOf(image),
+        drawing_id: image.drawing_id,
+        start_drawing_id: image.start_drawing_id
+      }
+    };
+  });
+}
+async function draftFrame(backend, workDir, args) {
+  const inputs = await resolveInputs(backend, args.inputs);
+  const fileIds = inputs.map((input2) => input2.file_id);
+  if (new Set(fileIds).size !== fileIds.length) {
+    throw new Error("Two inputs are the same Storage file: send each image once.");
+  }
+  const request = { prompt: args.prompt, inputs: fileIds, n: args.n ?? 2 };
+  if (args.quality) request.quality = args.quality;
+  const res = await backend.callFunction(DRAFT_FUNCTION, request, DRAFT_TIMEOUT_MS);
+  const body = res.body ?? {};
+  if (res.status !== 200 || body.success !== true || !Array.isArray(body.variants)) throw new Error(draftErrorMessage(res));
+  if (!body.variants.length) throw new Error(`${DRAFT_FUNCTION} returned no variant. Retry.`);
+  const dir = exerciseDir(workDir, args.exo_id, args.subject);
+  const when = /* @__PURE__ */ new Date();
+  const files = [];
+  const content = [];
+  for (const [i, variant] of body.variants.entries()) {
+    const png = Buffer.from(variant.b64_png ?? "", "base64");
+    const image = decodePng(png, `Variant ${i + 1}`);
+    const path = writeFrame(join5(dir, `${stamp(when)}-${POSITION_SLUG[args.position]}-v${i + 1}.png`), png, {
+      kind: "draft",
+      exo_id: args.exo_id,
+      subject: args.subject,
+      position: args.position,
+      created_at: when.toISOString(),
+      style_code: body.style_code ?? null,
+      model: typeof body.params?.model === "string" ? body.params.model : null,
+      prompt: args.prompt,
+      params: body.params ?? null,
+      omitted_params: body.omitted_params ?? [],
+      usage: body.usage ?? null,
+      inputs,
+      variant: i + 1
+    });
+    files.push({ variant: i + 1, path, width: image.width, height: image.height, bytes: png.length });
+    content.push({ type: "text", text: `variant ${i + 1} \xB7 ${path}` });
+    content.push({ type: "image", data: encodePng(downscale(image, args.preview_width ?? 512)).toString("base64"), mimeType: "image/png" });
+  }
+  const summary = {
+    exo_id: args.exo_id,
+    subject: args.subject,
+    frame: POSITION_SLUG[args.position],
+    style_code: body.style_code ?? null,
+    files,
+    params: body.params ?? null,
+    omitted_params: body.omitted_params ?? [],
+    omitted_variants: body.omitted_variants ?? 0,
+    usage: body.usage ?? null,
+    inputs: inputs.map((input2) => ({
+      id: input2.id,
+      kind: input2.kind,
+      file_id: input2.file_id,
+      ...input2.image ? { exercise: input2.image.exo_id, subject: input2.image.subject, frame: input2.image.frame } : {}
+    })),
+    stored: "nothing: local files only, until the product owner validates them in the animated /design preview"
+  };
+  return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }, ...content] };
+}
+function registerDraftFrame(server2, ctx2) {
+  server2.registerTool(
+    "images_draft_frame",
+    {
+      title: "Draft an exercise frame",
+      description: "Drafts one frame (Start, Mid or End) of an exercise with the backend's image edit (OpenAI, the default style's params; the prompt is sent exactly as given, nothing is added). Inputs are exercise image ids or Storage file ids, in order: the frame to edit first, then the references. Writes each variant as a PNG (with a JSON sidecar) to the local work folder and returns them as images with their paths, the params used and the usage. Stores nothing in Storage or the database. Each call is billed by OpenAI and takes 30-90 s. Follow the images skill before calling it.",
+      inputSchema: {
+        exo_id: external_exports.number().int().positive(),
+        subject: external_exports.enum(["man", "woman"]),
+        position: external_exports.union([external_exports.literal(0), external_exports.literal(1), external_exports.literal(2)]).describe("0 Start, 1 Mid, 2 End"),
+        prompt: external_exports.string().min(1).max(32e3).describe("Sent to the image model exactly as given"),
+        inputs: external_exports.array(external_exports.string().uuid()).min(1).max(16).describe("Exercise image ids or Storage file ids (bucket exercise-images): the frame to edit first, then references"),
+        n: external_exports.union([external_exports.literal(1), external_exports.literal(2)]).optional().describe("Variants, default 2"),
+        quality: external_exports.string().optional().describe("Overrides the style's quality for this call only (low, medium, high\u2026)"),
+        preview_width: external_exports.number().int().min(128).max(1024).default(512).describe("Width of the returned previews; the files keep full size")
+      }
+    },
+    (args) => safely(() => draftFrame(ctx2.backend(), ctx2.workDir(), args))
+  );
+}
+
+// src/modules/images/publish.ts
+var SLOTS = ["start", "mid", "end"];
+var LIVE_CHANGED_MESSAGE = "Refused: the live frames of this subject changed since you looked (someone published in Support or another session). Nothing was published. Read the exercise again (images_get_exercise), check the sequence with the product owner, then publish with the new live frames as expected_live.";
+var PUBLISH_ERRORS = [
+  ["start_and_end_required", "A Start and an End are required."],
+  ["frames_must_differ", "Each slot needs a different image."],
+  ["image_not_found", "One of the images no longer exists. Read the exercise again."],
+  ["mid_image_required", "This exercise uses three frames: a Mid is required."],
+  ["two_frame_exercise_has_no_mid", "This exercise uses two frames (Start + End): publish without a Mid."],
+  ["frames_of_another_sequence", "Every frame must be of the same style, exercise and subject."],
+  ["insufficient_privilege", "Only staff can publish a sequence."],
+  ["staff-only", "Only staff can publish a sequence."]
+];
+function publishErrorMessage(raw, labelOf) {
+  const rejected = /frame_rejected(?::\s*([0-9a-f-]{36}))?/i.exec(raw);
+  if (rejected) {
+    return `${rejected[1] && labelOf(rejected[1]) || "A frame"} was rejected in review: pick another frame, or set it back to pending in Support first.`;
+  }
+  const drawn = /frame_drawn_on_another_start(?::\s*([0-9a-f-]{36}))?/i.exec(raw);
+  if (drawn) {
+    return `${drawn[1] && labelOf(drawn[1]) || "A Mid or End"} was drawn on a different Start than the one given (start_drawing_id). Publish it with the Start it was drawn on, or save a frame drawn on this Start.`;
+  }
+  return PUBLISH_ERRORS.find(([code]) => raw.includes(code))?.[1] ?? raw;
+}
+async function publishSequence(backend, args) {
+  const start = (await imagesById(backend, [args.start_id])).get(args.start_id);
+  if (!start) throw new Error(`No exercise image has the id ${args.start_id} (the Start).`);
+  const { images_exercise_images: live } = await backend.graphql(PluginImagesLiveFrames, {
+    styleId: start.style_id,
+    exoId: start.exo_id,
+    subject: start.subject
+  });
+  const byPosition = new Map(live.filter((img) => img.position != null).map((img) => [img.position, img.id]));
+  const actual = { start: byPosition.get(0) ?? null, mid: byPosition.get(1) ?? null, end: byPosition.get(2) ?? null };
+  if (SLOTS.some((slot) => (args.expected_live[slot] ?? null) !== actual[slot])) {
+    throw new Error(`${LIVE_CHANGED_MESSAGE} Live now: ${JSON.stringify(actual)}.`);
+  }
+  const midId = args.mid_id ?? null;
+  try {
+    const data = await backend.graphql(PluginImagesPublishSequence, { startId: args.start_id, endId: args.end_id, midId });
+    return jsonResult({
+      exo_id: start.exo_id,
+      subject: start.subject,
+      published: data.images_publish_exercise_sequence.map((img) => ({
+        id: img.id,
+        frame: img.position == null ? null : POSITION_SLUG[img.position],
+        review_status: img.review_status,
+        active: img.active,
+        start_drawing_id: img.start_drawing_id
+      })),
+      replaced: actual
+    });
+  } catch (error62) {
+    const raw = error62 instanceof Error ? error62.message : String(error62);
+    const labelOf = (id) => id === args.start_id ? "The Start" : id === midId ? "The Mid" : id === args.end_id ? "The End" : null;
+    throw new Error(`Not published: ${publishErrorMessage(raw, labelOf)}`);
+  }
+}
+var liveId = external_exports.string().uuid().nullable();
+function registerPublishSequence(server2, ctx2) {
+  server2.registerTool(
+    "images_publish_sequence",
+    {
+      title: "Publish a frame sequence",
+      description: "Makes a sequence live in the app: the given Start, End and Mid (only for an exercise with three frames) become the active, approved frames of their subject, in one transaction, and the subject's other live frames are retired. Call it ONLY on the product owner's explicit yes to publish exactly these frames. expected_live is the live frame ids you showed (from images_get_exercise); the publish is refused when they changed since. The backend refuses a Mid / End drawn on another Start and rejected frames.",
+      inputSchema: {
+        start_id: external_exports.string().uuid(),
+        end_id: external_exports.string().uuid(),
+        mid_id: external_exports.string().uuid().nullish().describe("Three-frame exercises only"),
+        expected_live: external_exports.object({ start: liveId, mid: liveId, end: liveId }).describe("The live frame ids per slot when you looked (null where there was none)")
+      }
+    },
+    (args) => safely(() => publishSequence(ctx2.backend(), args))
+  );
+}
+
+// src/modules/images/save.ts
+import { existsSync as existsSync4, readFileSync as readFileSync4 } from "node:fs";
+import { basename as basename3 } from "node:path";
+var IMAGES_BUCKET = "exercise-images";
+var PLUGIN_MARKER = "twinfit-support-plugin";
+var NOT_VALIDATED_MESSAGE = "Refused: images_save_candidates is only for frames the product owner validated after seeing them animated in the /design preview (images skill). Nothing was uploaded. Show the preview, ask, and call again with validated_by_product_owner: true only after their explicit yes.";
+function totalShift(fixes) {
+  let dx = 0;
+  let dy = 0;
+  for (const fix of fixes ?? []) {
+    const t = fix.translate;
+    dx += t?.dx ?? 0;
+    dy += t?.dy ?? 0;
+  }
+  return { dx, dy };
+}
+function startFromInputs(meta3, images, subject) {
+  const first = meta3.inputs[0];
+  if (!first?.image || first.image.exo_id !== meta3.exo_id || first.image.subject !== subject) return null;
+  const mine = images.filter((img) => img.subject === subject);
+  if (first.image.frame === 0) return mine.find((img) => img.id === first.id) ?? null;
+  const drawing = first.image.start_drawing_id;
+  if (!drawing) return null;
+  return mine.find((img) => img.id === drawing) ?? mine.find((img) => img.drawing_id === drawing && frameOf(img) === 0) ?? null;
+}
+function storageName(style, exoId, subject, position, when) {
+  return `styles/${style.code.toLowerCase()}/frames/exo_${exoId}/${subject}_p${position}_${when}.png`;
+}
+async function saveCandidates(backend, args) {
+  if (args.validated_by_product_owner !== true) throw new Error(NOT_VALIDATED_MESSAGE);
+  const read = args.frames.map((frame) => {
+    if (!existsSync4(frame.path)) throw new Error(`No file at ${frame.path}.`);
+    const png = readFileSync4(frame.path);
+    decodePng(png, frame.path);
+    const meta3 = readMeta(frame.path);
+    if (!meta3) {
+      throw new Error(`${frame.path} has no sidecar (.json): only frames drafted by images_draft_frame or fixed by images_check_frames can be saved.`);
+    }
+    if (meta3.kind === "stored") throw new Error(`${frame.path} is the stored image ${meta3.image_id} as is: it is already a frame.`);
+    if (meta3.exo_id !== args.exo_id || meta3.subject !== args.subject) {
+      throw new Error(`${frame.path} was made for exercise #${meta3.exo_id} ${meta3.subject}, not #${args.exo_id} ${args.subject}.`);
+    }
+    return { frame, png, meta: meta3, position: frame.position ?? meta3.position };
+  });
+  const positions = read.map((r) => r.position);
+  if (new Set(positions).size !== positions.length) throw new Error("Two frames for the same position: save one validated frame per position.");
+  const sourceIds = read.map((r) => r.meta.image_id).filter((id) => Boolean(id));
+  const sources = await imagesById(backend, sourceIds);
+  const styleIds = /* @__PURE__ */ new Set();
+  let style = null;
+  for (const r of read) {
+    const source = r.meta.image_id ? sources.get(r.meta.image_id) : void 0;
+    if (r.meta.image_id && !source) throw new Error(`${r.frame.path} was fixed from image ${r.meta.image_id}, which no longer exists.`);
+    if (source) styleIds.add(source.style_id);
+    else if (r.meta.style_code) {
+      const s = await styleByCode(backend, r.meta.style_code);
+      styleIds.add(s.id);
+      style = s;
+    }
+  }
+  if (styleIds.size > 1) throw new Error("These frames are of different image styles: save each style's sequence on its own.");
+  if (!style) {
+    const [id] = styleIds;
+    style = id ? await styleById(backend, id) : await defaultStyle(backend);
+  }
+  const exercise = await getExercise(backend, args.exo_id, style.id);
+  if (exercise.two_frames && positions.includes(1)) {
+    throw new Error(`Exercise #${args.exo_id} uses two frames (Start + End): there is no Mid to save.`);
+  }
+  const images = exercise.images;
+  const hasBatchStart = positions.includes(0);
+  const plan = read.sort((a, b) => a.position - b.position).map(({ frame, png, meta: meta3, position }) => {
+    const source = meta3.image_id ? sources.get(meta3.image_id) ?? null : null;
+    let start = null;
+    if (position !== 0) {
+      if (frame.start_image_id) {
+        const image = images.find((img) => img.id === frame.start_image_id);
+        if (!image || image.subject !== args.subject || frameOf(image) !== 0) {
+          throw new Error(`start_image_id ${frame.start_image_id} is not a Start of exercise #${args.exo_id} ${args.subject} in style ${style.code}.`);
+        }
+        start = { image, how: "start_image_id" };
+      } else if (hasBatchStart) {
+        start = { batch: true, how: "the Start saved in this call" };
+      } else if (source) {
+        start = null;
+      } else {
+        const image = startFromInputs(meta3, images, args.subject);
+        if (!image) {
+          throw new Error(
+            `${frame.path} (${POSITION_SLUG[position]}): cannot tell which Start it goes with. Pass start_image_id (the Start of the validated sequence), or save the new Start in the same call.`
+          );
+        }
+        start = { image, how: "the Start it was drafted from (input 1)" };
+      }
+    }
+    return { path: frame.path, png, meta: meta3, position, source, start };
+  });
+  const createdBy = await backend.userId();
+  const saved = [];
+  let batchStart = null;
+  for (const item of plan) {
+    const name = storageName(style, args.exo_id, args.subject, item.position, Date.now());
+    const { id: fileId } = await backend.upload(IMAGES_BUCKET, item.png, { name, mimeType: "image/png" });
+    const startImage = item.start && "image" in item.start ? item.start.image : item.start ? batchStart : null;
+    const shift = totalShift(item.meta.fixes);
+    const inputs = item.meta.inputs;
+    const params = {
+      ...item.meta.params ?? {},
+      target_position: item.position,
+      created_with: PLUGIN_MARKER,
+      style_code: style.code,
+      input_image_ids: inputs.filter((i) => i.kind === "image").map((i) => i.id),
+      input_file_ids: inputs.map((i) => i.file_id),
+      guide_image_id: item.position === 0 ? null : startImage?.id ?? null,
+      plugin_file: basename3(item.path),
+      ...item.meta.omitted_params ? { omitted_params: item.meta.omitted_params } : {},
+      ...item.meta.fixes?.length ? { plugin_fixes: item.meta.fixes } : {},
+      ...item.source ? { frame_align: true, align_source_image_id: item.source.id, align_dx: shift.dx, align_dy: shift.dy, align_scale: 1 } : {}
+    };
+    if (item.source) delete params.guide_image_id;
+    let row;
+    try {
+      const data = await backend.graphql(PluginImagesInsertCandidate, {
+        object: {
+          style_id: style.id,
+          exo_id: args.exo_id,
+          subject: args.subject,
+          file_id: fileId,
+          image_url: backend.fileUrl(fileId),
+          model: item.source ? "frame-align" : item.meta.model ?? String(item.meta.params?.model ?? "unknown"),
+          prompt: (item.source ? item.source.prompt : item.meta.prompt) ?? "",
+          params,
+          usage: item.source ? null : item.meta.usage,
+          created_by: createdBy,
+          position: null,
+          active: false
+        }
+      });
+      row = data.insert_images_exercise_images_one;
+    } catch (error62) {
+      const reason = error62 instanceof Error ? error62.message : String(error62);
+      throw new Error(
+        `${item.path}: uploaded as Storage file ${fileId} but the candidate row was refused (${reason}). That file is unused; ${saved.length ? `already saved: ${saved.map((s) => s.id).join(", ")}.` : "nothing else was saved."}`
+      );
+    }
+    if (item.position === 0) batchStart = row;
+    const expected = item.source ? item.source.start_drawing_id : startImage?.drawing_id ?? null;
+    saved.push({
+      id: row.id,
+      frame: POSITION_SLUG[item.position],
+      path: item.path,
+      file_id: row.file_id,
+      image_url: row.image_url,
+      review_status: row.review_status,
+      active: row.active,
+      drawing_id: row.drawing_id,
+      start_drawing_id: row.start_drawing_id,
+      ...item.position !== 0 ? {
+        goes_with_start: startImage?.id ?? item.source?.start_drawing_id ?? null,
+        start_from: item.start?.how ?? "the fixed frame's source",
+        ...expected && row.start_drawing_id !== expected ? { warning: `start_drawing_id is ${row.start_drawing_id}, expected ${expected}: publishing it with that Start will be refused.` } : {}
+      } : {}
+    });
+  }
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(
+          {
+            exo_id: args.exo_id,
+            subject: args.subject,
+            style: style.code,
+            saved,
+            next: "Candidates are pending and inactive: the app does not show them. Publish with images_publish_sequence only on the product owner's explicit yes."
+          },
+          null,
+          2
+        )
+      }
+    ]
+  };
+}
+function registerSaveCandidates(server2, ctx2) {
+  server2.registerTool(
+    "images_save_candidates",
+    {
+      title: "Save validated frames as candidates",
+      description: "ONLY for frames the product owner validated after seeing them animated in the /design preview: never call it on your own judgment or from stills. Requires validated_by_product_owner: true. For each local PNG drafted (images_draft_frame) or fixed (images_check_frames): uploads it to Storage (bucket exercise-images, PNG as drafted) and inserts it as a pending, inactive candidate (position null) with the prompt, the style params used, the inputs and the Start a Mid / End goes with (start_drawing_id, derived by the backend from params.guide_image_id). The app shows nothing until images_publish_sequence.",
+      inputSchema: {
+        validated_by_product_owner: external_exports.boolean().describe("true only after the product owner's explicit yes on the animated /design preview of exactly these frames"),
+        exo_id: external_exports.number().int().positive(),
+        subject: external_exports.enum(["man", "woman"]),
+        frames: external_exports.array(
+          external_exports.object({
+            path: external_exports.string().min(1).describe("Local PNG from the work folder, with its .json sidecar"),
+            position: external_exports.union([external_exports.literal(0), external_exports.literal(1), external_exports.literal(2)]).optional().describe("Default: the position it was drafted for"),
+            start_image_id: external_exports.string().uuid().optional().describe("Mid / End: the Start image of the validated sequence, when it is not saved in this call nor the frame it was drafted from")
+          })
+        ).min(1).max(3)
+      }
+    },
+    (args) => safely(() => saveCandidates(ctx2.backend(), args))
+  );
+}
+
 // src/modules/images/frames.ts
 var POSITION_LABEL = { 0: "Start", 1: "Mid", 2: "End" };
 function playback(framePositions) {
@@ -37087,23 +40227,6 @@ function describeImage(image) {
 }
 
 // src/modules/images/index.ts
-async function defaultStyle(backend) {
-  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
-  const style = styles.find((s) => s.is_default) ?? styles[0];
-  if (!style) throw new Error("The backend has no image style.");
-  return style;
-}
-async function getExercise(backend, exoId, styleId) {
-  const data = await backend.graphql(PluginImagesGetExercise, { exoId, styleId });
-  const exercise = data.catalog_exercises[0];
-  if (!exercise) throw new Error(`Exercise #${exoId} not found in the catalog.`);
-  const images = data.images_exercise_images;
-  const description = englishDescription(exercise.localizations) || null;
-  return {
-    ...toBoardItem(exercise, images, data.images_exercise_options_by_pk?.two_frames, description),
-    images
-  };
-}
 async function imageBlock(backend, image, width) {
   try {
     const { bytes, mimeType } = await backend.file(image.file_id, { w: width, q: 80 });
@@ -37197,7 +40320,16 @@ function register(server2, ctx2) {
     })
   );
 }
-var imagesModule = { name: "images", register };
+var imagesModule = {
+  name: "images",
+  register(server2, ctx2) {
+    register(server2, ctx2);
+    registerDraftFrame(server2, ctx2);
+    registerCheckFrames(server2, ctx2);
+    registerSaveCandidates(server2, ctx2);
+    registerPublishSequence(server2, ctx2);
+  }
+};
 
 // src/server.ts
 var MODULES = [imagesModule];

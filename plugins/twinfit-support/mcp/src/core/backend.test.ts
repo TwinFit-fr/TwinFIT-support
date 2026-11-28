@@ -34,7 +34,7 @@ function fakeFetch(responses: (() => Response)[]): { fetch: typeof fetch; calls:
       url,
       method: init.method ?? "GET",
       headers: new Headers(init.headers),
-      body: init.body ? JSON.parse(String(init.body)) : undefined,
+      body: typeof init.body === "string" ? JSON.parse(init.body) : init.body,
     });
     const next = responses[calls.length - 1];
     if (!next) throw new Error(`unexpected request ${calls.length}`);
@@ -49,14 +49,16 @@ const json = (value: unknown, status = 200) =>
 const STAFF = jwt(["user", "me", "staff"]);
 const URLS = backendUrls("sub", "eu-central-1");
 
-test("backendUrls: Hasura GraphQL and Storage of the project", () => {
+test("backendUrls: Hasura GraphQL, Storage and Functions of the project", () => {
   assert.deepEqual(URLS, {
     graphqlUrl: "https://sub.hasura.eu-central-1.nhost.run/v1/graphql",
     storageUrl: "https://sub.storage.eu-central-1.nhost.run/v1",
+    functionsUrl: "https://sub.functions.eu-central-1.nhost.run/v1",
   });
   assert.deepEqual(backendUrls("local", "local", "8443"), {
     graphqlUrl: "https://local.hasura.local.nhost.run:8443/v1/graphql",
     storageUrl: "https://local.storage.local.nhost.run:8443/v1",
+    functionsUrl: "https://local.functions.local.nhost.run:8443/v1",
   });
 });
 
@@ -162,4 +164,55 @@ test("file downloads from Storage with the token, the role and the resize parame
 
   const denied = fakeFetch([() => new Response('{"error":"you are not authorized"}', { status: 403 })]);
   await assert.rejects(new BackendClient(URLS, tokens(STAFF), denied.fetch).file("abc"), /Storage file abc: HTTP 403 .*not authorized/);
+});
+
+test("callFunction posts JSON with the token, returns error statuses as they are, renews once after a 401", async () => {
+  const session = tokens(STAFF, jwt(["staff"]));
+  const { fetch, calls } = fakeFetch([
+    () => json({ success: false, error: "Unauthorized" }, 401),
+    () => new Response(JSON.stringify({ success: false, error: "busy", code: "openai_busy" }), { status: 503, headers: { "retry-after": "20" } }),
+  ]);
+  const res = await new BackendClient(URLS, session, fetch).callFunction("admin-image-draft", { prompt: "p" }, 5000);
+  assert.deepEqual(res, { status: 503, body: { success: false, error: "busy", code: "openai_busy" }, retryAfter: "20" });
+  assert.equal(calls[1].url, "https://sub.functions.eu-central-1.nhost.run/v1/admin-image-draft");
+  assert.equal(calls[1].method, "POST");
+  assert.deepEqual(calls[1].body, { prompt: "p" });
+  assert.equal(session.invalidated, 1);
+
+  const html = fakeFetch([() => new Response("<html>bad gateway</html>", { status: 502 })]);
+  assert.deepEqual(await new BackendClient(URLS, tokens(STAFF), html.fetch).callFunction("x", {}, 5000), {
+    status: 502,
+    body: null,
+    retryAfter: null,
+  });
+
+  const down = (async () => {
+    throw new TypeError("fetch failed");
+  }) as unknown as typeof fetch;
+  await assert.rejects(new BackendClient(URLS, tokens(STAFF), down).callFunction("x", {}, 5000), /Function x: could not reach the backend \(fetch failed\)/);
+});
+
+test("upload sends bucket-id, file[] and metadata[] to Storage and returns the file id", async () => {
+  const seen: { url: string; form: FormData; role: string | null }[] = [];
+  const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+    seen.push({ url, form: init.body as FormData, role: new Headers(init.headers).get("x-hasura-role") });
+    return json({ processedFiles: [{ id: "file-1" }] }, 201);
+  }) as typeof fetch;
+  const client = new BackendClient(URLS, tokens(STAFF), fetchImpl);
+  assert.deepEqual(await client.upload("exercise-images", Buffer.from([1, 2]), { name: "a.png", mimeType: "image/png" }), { id: "file-1" });
+  const [{ url, form, role }] = seen;
+  assert.equal(url, "https://sub.storage.eu-central-1.nhost.run/v1/files");
+  assert.equal(role, "staff");
+  assert.equal(form.get("bucket-id"), "exercise-images");
+  const file = form.get("file[]") as File;
+  assert.equal(file.name, "a.png");
+  assert.equal(file.type, "image/png");
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2]);
+  assert.deepEqual(JSON.parse(await (form.get("metadata[]") as Blob).text()), { name: "a.png" });
+
+  const refused = fakeFetch([() => json({ error: { message: "bucket not allowed" } }, 403)]);
+  await assert.rejects(
+    new BackendClient(URLS, tokens(STAFF), refused.fetch).upload("exercise-images", Buffer.from([1]), { name: "a.png", mimeType: "image/png" }),
+    /Storage upload of a.png: HTTP 403 bucket not allowed/,
+  );
 });

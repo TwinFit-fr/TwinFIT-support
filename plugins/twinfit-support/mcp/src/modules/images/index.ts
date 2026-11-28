@@ -3,30 +3,15 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { BackendClient } from "../../core/backend.ts";
 import { jsonResult, safely, type ModuleContext, type ToolkitModule } from "../../core/module.ts";
-import { PluginImagesGetExercise, PluginImagesListExercises, PluginImagesListStyles } from "../../graphql/operations.ts";
-import { SUBJECTS, buildBoard, englishDescription, toBoardItem } from "./board.ts";
+import { PluginImagesListExercises } from "../../graphql/operations.ts";
+import { SUBJECTS, buildBoard } from "./board.ts";
+import { registerCheckFrames } from "./check.ts";
+import { defaultStyle, getExercise } from "./data.ts";
+import { registerDraftFrame } from "./draft.ts";
+import { registerPublishSequence } from "./publish.ts";
+import { registerSaveCandidates } from "./save.ts";
 import { POSITION_LABEL, describeImage, matchesFilters, playback, subjectImages, summarize } from "./frames.ts";
-import type { ExerciseImage, ExerciseImageDetail, ImageStyle } from "./types.ts";
-
-/** The default style (`is_default`), else the first by code. */
-async function defaultStyle(backend: BackendClient): Promise<ImageStyle> {
-  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
-  const style = styles.find((s) => s.is_default) ?? styles[0];
-  if (!style) throw new Error("The backend has no image style.");
-  return style;
-}
-
-async function getExercise(backend: BackendClient, exoId: number, styleId: string): Promise<ExerciseImageDetail> {
-  const data = await backend.graphql(PluginImagesGetExercise, { exoId, styleId });
-  const exercise = data.catalog_exercises[0];
-  if (!exercise) throw new Error(`Exercise #${exoId} not found in the catalog.`);
-  const images = data.images_exercise_images;
-  const description = englishDescription(exercise.localizations) || null;
-  return {
-    ...toBoardItem(exercise, images, data.images_exercise_options_by_pk?.two_frames, description),
-    images,
-  };
-}
+import type { ExerciseImage } from "./types.ts";
 
 /** The image as an MCP image block, downloaded from Storage and resized by it so the agent can look at it. */
 async function imageBlock(
@@ -137,4 +122,13 @@ function register(server: McpServer, ctx: ModuleContext) {
   );
 }
 
-export const imagesModule: ToolkitModule = { name: "images", register };
+export const imagesModule: ToolkitModule = {
+  name: "images",
+  register(server, ctx) {
+    register(server, ctx);
+    registerDraftFrame(server, ctx);
+    registerCheckFrames(server, ctx);
+    registerSaveCandidates(server, ctx);
+    registerPublishSequence(server, ctx);
+  },
+};

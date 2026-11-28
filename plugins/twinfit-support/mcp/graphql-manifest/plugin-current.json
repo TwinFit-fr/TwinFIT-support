@@ -7,12 +7,28 @@
       "query": "query PluginImagesGetExercise($exoId: Int!, $styleId: uuid!) {\n  images_exercise_options_by_pk(exo_id: $exoId) { two_frames }\n  catalog_exercises(where: { exo_id: { _eq: $exoId } }, limit: 1) {\n    exo_id display_name active\n    localizations { locale description }\n  }\n  images_exercise_images(\n    where: { exo_id: { _eq: $exoId }, style_id: { _eq: $styleId } }\n    order_by: [{ active: desc }, { position: asc_nulls_last }, { created_at: desc }]\n  ) {\n    id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id created_at params\n  }\n}"
     },
     {
+      "name": "PluginImagesGetImages",
+      "query": "query PluginImagesGetImages($ids: [uuid!]!) {\n  images_exercise_images(where: { id: { _in: $ids } }) { id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at }\n}"
+    },
+    {
+      "name": "PluginImagesInsertCandidate",
+      "query": "mutation PluginImagesInsertCandidate($object: images_exercise_images_insert_input!) {\n  insert_images_exercise_images_one(object: $object) { id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at }\n}"
+    },
+    {
       "name": "PluginImagesListExercises",
       "query": "query PluginImagesListExercises($styleId: uuid!) {\n  images_exercise_options { exo_id two_frames }\n  catalog_exercises(order_by: [{ exo_id: asc }]) { exo_id display_name active }\n  images_exercise_images(where: { style_id: { _eq: $styleId } }) {\n    exo_id subject position active review_status drawing_id start_drawing_id\n  }\n}"
     },
     {
       "name": "PluginImagesListStyles",
       "query": "query PluginImagesListStyles {\n  images_styles(order_by: [{ code: asc }]) { id code name published is_default }\n}"
+    },
+    {
+      "name": "PluginImagesLiveFrames",
+      "query": "query PluginImagesLiveFrames($styleId: uuid!, $exoId: Int!, $subject: String!) {\n  images_exercise_images(\n    where: { style_id: { _eq: $styleId }, exo_id: { _eq: $exoId }, subject: { _eq: $subject }, active: { _eq: true } }\n    order_by: [{ position: asc }]\n  ) { id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at }\n}"
+    },
+    {
+      "name": "PluginImagesPublishSequence",
+      "query": "mutation PluginImagesPublishSequence($startId: uuid!, $endId: uuid!, $midId: uuid) {\n  images_publish_exercise_sequence(\n    args: { p_start_image_id: $startId, p_end_image_id: $endId, p_mid_image_id: $midId }\n  ) { id style_id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id model prompt params created_at }\n}"
     }
   ]
 }

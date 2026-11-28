@@ -46,3 +46,10 @@ export function hasuraRole(token: string): "admin" | "staff" {
   if (roles.includes("staff")) return "staff";
   throw new Error("The staff token's account has no staff or admin role.");
 }
+
+/** `x-hasura-user-id` of the token, or null. */
+export function jwtUserId(token: string): string | null {
+  const claims = jwtPayload(token)?.[HASURA_CLAIMS] as Record<string, unknown> | undefined;
+  const id = claims?.["x-hasura-user-id"];
+  return typeof id === "string" && id ? id : null;
+}

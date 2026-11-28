@@ -80,7 +80,7 @@ function tools(backend: BackendClient): Record<string, Handler> {
       handlers[name] = handler;
     },
   } as unknown as McpServer;
-  imagesModule.register(server, { backend: () => backend });
+  imagesModule.register(server, { backend: () => backend, workDir: () => "/nonexistent-work-dir" });
   return handlers;
 }
 
@@ -153,4 +153,26 @@ test("images_get_exercise: an unknown exercise is a readable tool error", async 
   const result = await handlers.images_get_exercise({ exo_id: 999, show_images: false, show_candidates: false, image_width: 384 });
   assert.equal(result.isError, true);
   assert.match((result.content[0] as { text: string }).text, /Exercise #999 not found/);
+});
+
+test("the images module registers the draft, check, save and publish tools with their guard rails", () => {
+  const configs: Record<string, { description: string; inputSchema: Record<string, unknown> }> = {};
+  const server = {
+    registerTool(name: string, config: { description: string; inputSchema: Record<string, unknown> }) {
+      configs[name] = config;
+    },
+  } as unknown as McpServer;
+  imagesModule.register(server, { backend: () => { throw new Error("unused"); }, workDir: () => "/unused" });
+  assert.deepEqual(Object.keys(configs).sort(), [
+    "images_check_frames",
+    "images_draft_frame",
+    "images_get_exercise",
+    "images_list_exercises",
+    "images_publish_sequence",
+    "images_save_candidates",
+  ]);
+  assert.match(configs.images_save_candidates.description, /ONLY for frames the product owner validated/);
+  assert.ok("validated_by_product_owner" in configs.images_save_candidates.inputSchema);
+  assert.match(configs.images_publish_sequence.description, /ONLY on the product owner's explicit yes/);
+  assert.match(configs.images_draft_frame.description, /Stores nothing/);
 });

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { StaffSession } from "./auth.ts";
@@ -7,7 +9,14 @@ import { loadConfig } from "./config.ts";
 /** What every module gets: the backend client, created on first use so the server starts unconfigured. */
 export type ModuleContext = {
   backend(): BackendClient;
+  /** Local folder for files the tools write (drafts, fixes, downloaded frames), never uploaded by itself. */
+  workDir(): string;
 };
+
+/** TWINFIT_SUPPORT_WORK_DIR, else ~/.cache/twinfit-support/drafts. */
+export function workDirPath(env: NodeJS.ProcessEnv = process.env): string {
+  return env.TWINFIT_SUPPORT_WORK_DIR || join(homedir(), ".cache", "twinfit-support", "drafts");
+}
 
 /**
  * One Support domain (images, catalog, …). A module registers its own tools, each named
@@ -29,6 +38,7 @@ export function createContext(loginCommand?: string): ModuleContext {
       }
       return backend;
     },
+    workDir: () => workDirPath(process.env),
   };
 }
 

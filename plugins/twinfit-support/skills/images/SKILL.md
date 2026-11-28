@@ -9,11 +9,18 @@ Every rule here comes from the product owner's review of real cases. Add a rule 
 
 ## Tools (module `images` of the twinfit-support MCP server)
 
-- `images_list_exercises`: exercises by sequence state (filters: review status, board status, a subject not in the app, name or #id). Read-only.
-- `images_get_exercise`: one exercise's live frames and candidates per subject, with ids, review status, the Start each Mid/End was drawn on, and the app's loop timing; `show_images` / `show_candidates` return the frames as images. Read-only.
-- Not here yet: generating, checking, uploading and publishing. Until they are, those steps are done by hand only on the product owner's explicit order.
+| Tool | What it does | Writes |
+|---|---|---|
+| `images_list_exercises` | Exercises by sequence state (filters: review status, board status, a subject not in the app, name or #id) | nothing |
+| `images_get_exercise` | One exercise's live frames and candidates per subject, with ids, review status, the Start each Mid/End was drawn on, and the app's loop timing (`app_loop`); `show_images` / `show_candidates` return the frames as images | nothing |
+| `images_draft_frame` | Drafts one frame (Start, Mid or End) with the backend's image edit: your prompt sent **as is**, the default style's params (a call may override `quality` only), inputs = exercise image ids or Storage file ids, the frame to edit first. 1 or 2 variants (default 2), 30–90 s, billed by OpenAI | local PNGs only |
+| `images_check_frames` | Pixel checks of a sequence: transparent background, floor shadow, and how far a static region (a band or a box) moved against the Start, with the best dx/dy. Optional fixes (translate, remove the floor shadow) | new local PNGs only |
+| `images_save_candidates` | **Only after the product owner's yes on the animated preview** (`validated_by_product_owner: true`): uploads the validated PNGs to Storage and inserts them as pending, inactive candidates, each Mid/End tied to its Start | Storage + `images.exercise_images` |
+| `images_publish_sequence` | **Only on the product owner's explicit yes to publish**: makes Start (+ Mid) + End live, refused when the live frames changed since you looked | the live sequence |
 
-The server reads the backend directly (Hasura GraphQL and Nhost Storage) as a staff member; Support is not involved. Setup is in the plugin README.
+The server talks to the backend directly (Hasura GraphQL, Nhost Storage, the Function `admin-image-draft`) as a staff member; Support is not involved. Setup is in the plugin README.
+
+**Work folder**: drafts, fixed copies and stored frames downloaded for a check are PNG files in `~/.cache/twinfit-support/drafts/<exo_id>/<subject>/` (or `$TWINFIT_SUPPORT_WORK_DIR`), each with a `.json` sidecar (prompt, inputs, params, usage, fixes). Names carry the time, the frame and the variant (`20261128-214901-end-v1.png`); a fix is a new file (`…-fixed.png`), never an overwrite. Only files with a sidecar can be saved.
 
 ## 1. How the app plays a sequence
 
@@ -58,17 +65,56 @@ When a support or an equipment item appears in several exercises (a cable tower,
 
 ## 5. Style defects that are always worth fixing
 
-- Floor shadows or a grey patch under the feet (the style asks for a transparent background with no shadow). Remove them: drop semi-transparent pixels near the floor that are not next to an opaque edge.
-- Static parts that jump between frames (section 3). Measure the shift of the static region against Start and translate the frame when it has no equipment; otherwise regenerate.
+- Floor shadows or a grey patch under the feet (the style asks for a transparent background with no shadow). Remove them: drop semi-transparent pixels near the floor that are not next to an opaque edge (`images_check_frames`, fix `remove_shadow`).
+- Static parts that jump between frames (section 3). Measure the shift of the static region against Start (`images_check_frames`, `static_band` / `static_box`) and translate the frame when it has no equipment; otherwise regenerate.
 
-## 6. Working rules
+## 6. Workflow
 
-1. **Change only what is broken.** Keep every frame that is right, and reuse an existing correct frame instead of generating one.
-2. Before calling a sequence wrong, play it with the app's timing and check it against sections 2 and 3. When unsure whether something is a convention or a defect, ask the product owner.
-3. Generate with the image edit API, input 1 = the frame to edit (character, support and framing), plus the references: the validated reference image of the support or equipment (section 4) and, as a pose guide, the approved frame of the other subject when it is right. Give explicit joint angles, the static parts and the dynamic parts (section 3), with no contradiction between them.
-4. **Download from Nhost freely; upload only what the product owner validated.** Generated frames stay local until then: no Storage upload, no `images.exercise_images` row.
-5. Nothing is validated from still images or from your own judgment alone. Before asking:
-   - Run `/design` (a Design canvas artifact) with the before and after sequences animated side by side, with the app's timing from section 1 (2 frames: 900/900 ms; 3 frames: 600/300/600/300 ms; hard cuts), a pause button and the frame thumbnails under each animation.
-   - Upload the frames as the canvas's assets (no `data:` URIs) and say on the page which frames are new.
-   - Then ask the product owner. (Case: the 2026-11-28 pilot, judged 5/5 from stills and rejected once seen moving.)
-6. On their yes: upload the validated frames to Storage, insert them as candidates, and publish with `images.publish_exercise_sequence` (what Support's Publish sequence calls). A Mid or End must be drawn on the Start it is published with (`start_drawing_id`), or the publish is refused.
+**Change only what is broken.** Keep every frame that is right, and reuse an existing correct frame instead of generating one. Each step below says which tool to use; never skip the preview and the product owner's yes.
+
+### Step 1. Analyse the exercise
+
+1. `images_get_exercise` (with `show_images`): the description, two or three frames, the live frames and candidates per subject, `app_loop`.
+2. Before calling a sequence wrong, play it with the app's timing (section 1) and check it against sections 2 and 3. When unsure whether something is a convention or a defect, ask the product owner.
+3. Write down, for this exercise: the frame count and what each frame shows (section 2); the **static** parts (support, planted body parts) and the **dynamic** ones (equipment, the moving limbs), cables, pulleys and weight stacks (section 3); and the references to send: the validated reference image of the support or equipment (section 4) and, as a pose guide, the approved frame of the other subject when it is right. Their ids come from `images_get_exercise` (exercise images) or Support's style equipment and supports (Storage file ids).
+4. Decide what to regenerate: which frames, which subjects. A frame that is right stays.
+
+### Step 2. Draft
+
+`images_draft_frame` with `exo_id`, `subject`, `position` (0 Start, 1 Mid, 2 End), the `prompt` and the `inputs`:
+
+- **Input 1 = the frame to edit** (character, support and framing), then the references. Inputs must already be in Storage: exercise image ids or Storage file ids. A local draft cannot be an input.
+- The prompt is sent exactly as you write it (no system prompt, no directive, no logo is added): give explicit joint angles, the static parts and the dynamic parts (section 3), with no contradiction between them.
+- Parameters come from the default style (model, size, quality, transparent background). Override `quality` for one call when needed; never ask for a style change.
+- Look at the variants it returns. Keep the paths of the ones worth checking; drop the rest.
+- **A new Start and its Mid/End**: a Mid/End is best drawn on its Start, but a draft is not in Storage. Either draft the Mid/End from the current Start and validate the whole new sequence together (they are saved in one call and go with the new Start), or get the new Start validated first (preview it with the current End), save it (step 5), and draft the Mid/End from its image id.
+
+### Step 3. Check and fix
+
+`images_check_frames` with the sequence in play order, **the Start first** (local paths of drafts, image ids of the live frames you keep), and the static region from step 1: `static_band` (for example `bottom` with `band_size` 0.15–0.25 for planted feet or a foot platform) or `static_box` (fractions of the image, around a machine or a bench).
+
+- `transparency.background_transparent` false, or `border_non_transparent` above 0: the background is not the style's transparent one. Regenerate.
+- `floor_shadow.detected`: remove it with the fix `remove_shadow` (section 5).
+- `static_shift`: `dx`/`dy` is how far the static region moved against the Start. When it is not `aligned` and the region has **no equipment**, apply `static_shift.correction` as a `translate` fix; otherwise regenerate (section 5). Re-run the check on the fixed file: it must come back `aligned`.
+- Fixes write new files (`…-fixed.png`, with the sidecar); inputs are never changed. Use the fixed files from here on.
+
+### Step 4. Animated preview, then ask
+
+Nothing is validated from still images or from your own judgment alone (case: the 2026-11-28 pilot, judged 5/5 from stills and rejected once seen moving).
+
+- Run `/design` (a Design canvas artifact) with the before and after sequences animated side by side, with the app's timing from section 1 (2 frames: 900/900 ms; 3 frames: 600/300/600/300 ms; hard cuts), a pause button and the frame thumbnails under each animation.
+- Build it from the local PNGs: the checked drafts (and fixes), and the live frames you keep (`images_check_frames` downloads them as PNG to the work folder: `stored-<frame>-<id>.png`). Upload the frames as the canvas's assets (no `data:` URIs) and say on the page which frames are new.
+- Then ask the product owner. A "no" or a correction goes back to step 2 (and becomes a rule in this skill when it teaches one).
+
+### Step 5. Save the validated frames
+
+Only on the product owner's yes to exactly the frames shown: `images_save_candidates` with `validated_by_product_owner: true`, `exo_id`, `subject` and the validated files (`path`, `position` when it differs from the drafted one).
+
+- **Download from Nhost freely; upload only what the product owner validated.** Until this step there is no Storage upload and no `images.exercise_images` row.
+- Each frame is uploaded as the PNG that was shown and inserted as a pending, inactive candidate (no position) with the prompt, the inputs, the style params used and a plugin marker.
+- A Mid or End must be drawn on the Start it is published with (`start_drawing_id`), or the publish is refused. The tool ties it to the Start saved in the same call, else to the Start it was drafted from (input 1); pass `start_image_id` when neither is the Start of the validated sequence. Check that `start_drawing_id` in the answer has no `warning`.
+- A fixed copy of a live frame is saved like Support's frame alignment (same drawing, same Start as its source).
+
+### Step 6. Publish
+
+On the product owner's explicit yes to publish: `images_publish_sequence` with `start_id`, `end_id`, `mid_id` (three-frame exercises only; refused for two-frame ones) and `expected_live`, the live frame ids per slot you showed (`images_get_exercise`). It calls `images.publish_exercise_sequence` (what Support's Publish sequence calls): the frames become the active, approved Start / Mid / End in one transaction and the subject's other live frames are retired. It is refused when the live frames changed since you looked (read the exercise again and ask again), when a Mid / End was drawn on another Start, or when a frame was rejected in review. Then `images_get_exercise` to confirm the subject is `published`.
