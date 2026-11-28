@@ -1,5 +1,6 @@
 # dependencies
 /node_modules
+/plugins/*/mcp/node_modules
 /.pnp
 .pnp.*
 .yarn/*

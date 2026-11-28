@@ -1,0 +1,8 @@
+{
+  "name": "twinfit-support",
+  "version": "0.1.0",
+  "description": "TwinFIT Support tasks for Claude Code: one skill per module and a local MCP server (twinfit-support) that calls the Support API with a staff token. Modules: images.",
+  "author": {
+    "name": "TwinFIT"
+  }
+}
