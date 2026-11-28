@@ -11,12 +11,16 @@ Support work done by a Claude Code agent instead of the web UI. The plugin has t
 
 ## Install
 
-From a Claude Code session in this repo:
+No checkout needed: Claude Code clones the marketplace from GitHub with your git credentials (`gh auth login` is enough for this private repo). From any Claude Code session:
 
 ```
-/plugin marketplace add ./
+/plugin marketplace add TwinFit-fr/TwinFIT-support#release/v1.3.0
 /plugin install twinfit-support@twinfit-support
 ```
+
+`#release/v1.3.0` follows the open release; without it the marketplace follows `main`. From a local checkout, `/plugin marketplace add <path to the checkout>` works too.
+
+**Updates**: `plugin.json` has no `version` on purpose, so the plugin's version is the commit and every pushed change reaches you with `/plugin marketplace update twinfit-support` (or "Update marketplace" in `/plugin`), then `/reload-plugins`. Auto-update is off by default for GitHub marketplaces; turn it on in `/plugin` → Marketplaces.
 
 Plugins from a repo marketplace are not installed in Anthropic-hosted cloud sessions; there, the skills and the server need to be wired in the repo's `.claude/` and `.mcp.json` instead (not done yet).
 
