@@ -17,7 +17,7 @@ There is no `docs/AGENTS.md`; see [`README.md`](README.md) for setup, modules an
 
 ## Claude Code
 
-The repo is also a plugin marketplace (`.claude-plugin/marketplace.json`) with the plugin **twinfit-support** in `plugins/twinfit-support/`: Support work done by an agent, one skill per module plus a local MCP server that calls Support's API with a staff token. Its README covers install, configuration and adding a module.
+The repo is also a plugin marketplace (`.claude-plugin/marketplace.json`) with the plugin **twinfit-support** in `plugins/twinfit-support/`: Support work done by an agent, one skill per module plus a local MCP server that talks to the backend directly (Hasura GraphQL and Nhost Storage) with a staff token; it does not need Support's web app. Its README covers install, configuration and adding a module.
 
 The repo ships a TypeScript language server for Claude Code: a plugin in `.claude/skills/typescript-lsp/` that runs `typescript-language-server` from `node_modules` (a devDependency). After `npm ci` and trusting the folder, a session opened at the repo root has the LSP tool (references, go to definition, hover, type errors after edits) with no global install.
 

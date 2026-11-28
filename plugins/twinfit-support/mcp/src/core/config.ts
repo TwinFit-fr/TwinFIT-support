@@ -2,17 +2,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** What the server needs to reach Support as a staff member. */
+/** What the server needs to reach the backend (Nhost) as a staff member. */
 export type Config = {
-  /** Support base URL, without a trailing slash (production or a local `next dev`). */
-  supportUrl: string;
   nhostSubdomain: string;
   nhostRegion: string;
   /** Nhost personal access token of a staff (or admin) account. Never logged. */
   staffPat: string;
 };
-
-export const DEFAULT_SUPPORT_URL = "https://twinfit-support.vercel.app";
 
 /** `KEY=value` lines; `#` comments and blank lines skipped; surrounding quotes removed. */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -69,7 +65,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, loginCommand?: 
   const file = readEnvFile(path);
   const get = (key: string) => env[key] || file[key] || "";
   const config: Config = {
-    supportUrl: (get("TWINFIT_SUPPORT_URL") || DEFAULT_SUPPORT_URL).replace(/\/+$/, ""),
     nhostSubdomain: get("NHOST_SUBDOMAIN"),
     nhostRegion: get("NHOST_REGION"),
     staffPat: get("TWINFIT_STAFF_PAT"),

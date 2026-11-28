@@ -3,7 +3,15 @@
 Support work done by a Claude Code agent instead of the web UI. The plugin has two parts:
 
 - **Skills**, one per module, in `skills/<module>/SKILL.md`: how to do the work and the rules learned from the product owner's reviews.
-- **MCP server** `twinfit-support`, in `mcp/`: the tools, one module per Support domain (`mcp/src/modules/<module>/`), named `<module>_<action>`. It calls the Support web app's own API (`/api/...`) as a staff member, so Support's checks, GraphQL documents (production runs with the allow-list on) and error messages stay in one place.
+- **MCP server** `twinfit-support`, in `mcp/`: the tools, one module per Support domain (`mcp/src/modules/<module>/`), named `<module>_<action>`. It talks to the backend only, as the staff member who logged in: Hasura GraphQL (`https://<subdomain>.hasura.<region>.nhost.run/v1/graphql`) and Nhost Storage (`https://<subdomain>.storage.<region>.nhost.run/v1/files`), with the staff access token and `x-hasura-role: staff` (`admin` for an account that has it, as Support does). The Support web app is not needed: the plugin and Support are two independent clients of the backend, and the backend's permissions for role `staff` decide what the plugin can read and write.
+
+```
+plugin (local MCP server, staff token from the login)
+  ├─ Hasura GraphQL, role staff   frames, styles, catalog names
+  └─ Nhost Storage                frame images
+```
+
+**GraphQL documents**: production runs Hasura with the allow-list on, so every document the plugin sends lives in one module, `mcp/src/graphql/operations.ts`, as a fixed operation named `Plugin…` (unique across clients). `npm run graphql-manifest` writes them to `mcp/graphql-manifest/plugin-current.json` (the same format as Support's `graphql-manifest/support-current.json`); the backend registers that file in its allow-list (`nhost/allow-list/manifests/`). A new or changed document works in production only after the backend release that lists it is deployed: until then the tool's error says the operation is not in the allow-list.
 
 | Module | Skill | Tools |
 |---|---|---|
@@ -46,13 +54,12 @@ Installing the plugin gives no access yet: each person logs in once with their o
 
 ## Configuration
 
-The server reads these variables from the environment, then from `~/.config/twinfit-support/.env` (or the file named by `TWINFIT_SUPPORT_ENV_FILE`). The login writes the first three; you never need to edit the file by hand. None of them is in the repo.
+The server reads these variables from the environment, then from `~/.config/twinfit-support/.env` (or the file named by `TWINFIT_SUPPORT_ENV_FILE`). The login writes them; you never need to edit the file by hand. None of them is in the repo.
 
 | Variable | Value |
 |---|---|
 | `TWINFIT_STAFF_PAT` | Personal access token of a staff account (Nhost Auth). Required. Keep it out of the repo |
-| `NHOST_SUBDOMAIN`, `NHOST_REGION` | The Nhost project (production or a test one). Required |
-| `TWINFIT_SUPPORT_URL` | Support base URL, default `https://twinfit-support.vercel.app`; `http://localhost:3000` for `next dev` |
+| `NHOST_SUBDOMAIN`, `NHOST_REGION` | The Nhost project (production or a test one). Required; the Auth, Hasura and Storage URLs come from them |
 
 The token is exchanged for a short-lived staff access token on first use and renewed before it expires. The server starts without them; a tool call then says what is missing and the exact login command.
 
@@ -61,8 +68,9 @@ The token is exchanged for a short-lived staff access token on first use and ren
 ```
 cd plugins/twinfit-support/mcp
 npm ci
-npm run check   # types, tests, and that dist/ matches the sources
-npm run build   # rebuild dist/server.mjs and dist/login.mjs after a change, and commit them
+npm run check             # types, tests, the GraphQL manifest, and that dist/ matches the sources
+npm run graphql-manifest  # rewrite graphql-manifest/plugin-current.json after changing a document, and commit it
+npm run build             # rebuild dist/server.mjs and dist/login.mjs after a change, and commit them
 ```
 
 `dist/` is committed because an installed plugin is a copy of this folder without `node_modules`. A new module: a folder under `mcp/src/modules/`, its entry in `MODULES` (`mcp/src/server.ts`), its skill under `skills/`, and a row in the table above.

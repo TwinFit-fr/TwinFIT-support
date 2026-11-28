@@ -1,0 +1,18 @@
+{
+  "client": "plugin",
+  "version": "current",
+  "operations": [
+    {
+      "name": "PluginImagesGetExercise",
+      "query": "query PluginImagesGetExercise($exoId: Int!, $styleId: uuid!) {\n  images_exercise_options_by_pk(exo_id: $exoId) { two_frames }\n  catalog_exercises(where: { exo_id: { _eq: $exoId } }, limit: 1) {\n    exo_id display_name active\n    localizations { locale description }\n  }\n  images_exercise_images(\n    where: { exo_id: { _eq: $exoId }, style_id: { _eq: $styleId } }\n    order_by: [{ active: desc }, { position: asc_nulls_last }, { created_at: desc }]\n  ) {\n    id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id created_at params\n  }\n}"
+    },
+    {
+      "name": "PluginImagesListExercises",
+      "query": "query PluginImagesListExercises($styleId: uuid!) {\n  images_exercise_options { exo_id two_frames }\n  catalog_exercises(order_by: [{ exo_id: asc }]) { exo_id display_name active }\n  images_exercise_images(where: { style_id: { _eq: $styleId } }) {\n    exo_id subject position active review_status drawing_id start_drawing_id\n  }\n}"
+    },
+    {
+      "name": "PluginImagesListStyles",
+      "query": "query PluginImagesListStyles {\n  images_styles(order_by: [{ code: asc }]) { id code name published is_default }\n}"
+    }
+  ]
+}

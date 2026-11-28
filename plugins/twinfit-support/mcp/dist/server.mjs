@@ -36710,11 +36710,130 @@ var StaffSession = class {
   }
 };
 
+// src/core/jwt.ts
+var HASURA_CLAIMS = "https://hasura.io/jwt/claims";
+function jwtPayload(token) {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+function jwtRoles(token) {
+  const claims = jwtPayload(token)?.[HASURA_CLAIMS];
+  const raw = claims?.["x-hasura-allowed-roles"];
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw !== "string") return [];
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+    }
+  }
+  return raw.replace(/^\[|\]$/g, "").split(",").map((role) => role.trim()).filter(Boolean);
+}
+function hasuraRole(token) {
+  const roles = jwtRoles(token);
+  if (roles.includes("admin")) return "admin";
+  if (roles.includes("staff")) return "staff";
+  throw new Error("The staff token's account has no staff or admin role.");
+}
+
+// src/core/backend.ts
+var BackendError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+};
+function backendUrls(subdomain, region) {
+  return {
+    graphqlUrl: `https://${subdomain}.hasura.${region}.nhost.run/v1/graphql`,
+    storageUrl: `https://${subdomain}.storage.${region}.nhost.run/v1`
+  };
+}
+function hasuraErrorMessage(errors) {
+  const messages = errors.map((e) => (e.extensions?.internal?.error?.message ?? e.extensions?.internal?.message)?.trim() || e.message?.trim()).filter(Boolean);
+  const text = messages.length ? messages.join("; ") : "GraphQL request failed";
+  if (errors.some((e) => /allow[- ]?list/i.test(e.message ?? ""))) {
+    return `${text} (the backend's allow-list does not list this plugin operation yet: the backend release that registers graphql-manifest/plugin-current.json must be deployed)`;
+  }
+  return text;
+}
+function isJwtError(errors) {
+  return (errors ?? []).some((e) => e.extensions?.code === "invalid-jwt" || /JWTExpired/i.test(e.message ?? ""));
+}
+var BackendClient = class {
+  urls;
+  session;
+  fetchImpl;
+  constructor(urls, session, fetchImpl = fetch) {
+    this.urls = urls;
+    this.session = session;
+    this.fetchImpl = fetchImpl;
+  }
+  async send(url2, init = {}) {
+    const token = await this.session.token();
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    headers.set("x-hasura-role", hasuraRole(token));
+    return this.fetchImpl(url2, { ...init, headers });
+  }
+  /** Runs one of the plugin's operations (`src/graphql/operations.ts`) and returns its data. */
+  async graphql(op, ...[variables]) {
+    const body = JSON.stringify({ operationName: op.name, query: op.query, variables: variables ?? {} });
+    for (let attempt = 0; ; attempt++) {
+      const res = await this.send(this.urls.graphqlUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body
+      });
+      const json2 = await res.json().catch(() => null);
+      if ((res.status === 401 || isJwtError(json2?.errors)) && attempt === 0) {
+        this.session.invalidate();
+        continue;
+      }
+      if (json2?.errors?.length) throw new BackendError(res.status, `${op.name}: ${hasuraErrorMessage(json2.errors)}`);
+      if (!res.ok) throw new BackendError(res.status, `${op.name}: HTTP ${res.status}`);
+      if (!json2?.data) throw new BackendError(res.status, `${op.name}: no data in the response`);
+      return json2.data;
+    }
+  }
+  /** The Storage URL of a file, with optional image transformation parameters (`w`, `q`…). */
+  fileUrl(fileId, query) {
+    const url2 = new URL(`${this.urls.storageUrl}/files/${encodeURIComponent(fileId)}`);
+    for (const [key, value] of Object.entries(query ?? {})) url2.searchParams.set(key, String(value));
+    return url2.toString();
+  }
+  /** Downloads a Storage file (resized by Storage when `query` has `w` / `q`). */
+  async file(fileId, query) {
+    const url2 = this.fileUrl(fileId, query);
+    for (let attempt = 0; ; attempt++) {
+      const res = await this.send(url2);
+      if (res.status === 401 && attempt === 0) {
+        this.session.invalidate();
+        continue;
+      }
+      if (!res.ok) {
+        const detail = (await res.text().catch(() => "")).trim().slice(0, 200);
+        throw new BackendError(res.status, `Storage file ${fileId}: HTTP ${res.status}${detail ? ` ${detail}` : ""}`);
+      }
+      return {
+        bytes: Buffer.from(await res.arrayBuffer()),
+        mimeType: res.headers.get("content-type")?.split(";")[0] || "application/octet-stream"
+      };
+    }
+  }
+};
+
 // src/core/config.ts
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-var DEFAULT_SUPPORT_URL = "https://twinfit-support.vercel.app";
 function parseEnvFile(text) {
   const values = {};
   for (const raw of text.split(/\r?\n/)) {
@@ -36742,7 +36861,6 @@ function loadConfig(env = process.env, loginCommand) {
   const file2 = readEnvFile(path);
   const get = (key) => env[key] || file2[key] || "";
   const config2 = {
-    supportUrl: (get("TWINFIT_SUPPORT_URL") || DEFAULT_SUPPORT_URL).replace(/\/+$/, ""),
     nhostSubdomain: get("NHOST_SUBDOMAIN"),
     nhostRegion: get("NHOST_REGION"),
     staffPat: get("TWINFIT_STAFF_PAT")
@@ -36759,76 +36877,16 @@ function loadConfig(env = process.env, loginCommand) {
   return config2;
 }
 
-// src/core/support-api.ts
-var SupportApiError = class extends Error {
-  status;
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-};
-var SupportApi = class {
-  baseUrl;
-  session;
-  fetchImpl;
-  constructor(baseUrl, session, fetchImpl = fetch) {
-    this.baseUrl = baseUrl;
-    this.session = session;
-    this.fetchImpl = fetchImpl;
-  }
-  get(path, query) {
-    return this.request("GET", path, query);
-  }
-  post(path, body) {
-    return this.request("POST", path, void 0, body);
-  }
-  patch(path, body, query) {
-    return this.request("PATCH", path, query, body);
-  }
-  url(path, query) {
-    const url2 = new URL(path, `${this.baseUrl}/`);
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== void 0) url2.searchParams.set(key, String(value));
-    }
-    return url2.toString();
-  }
-  async request(method, path, query, body) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await this.session.token();
-      const res = await this.fetchImpl(this.url(path, query), {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...body === void 0 ? {} : { "Content-Type": "application/json" }
-        },
-        body: body === void 0 ? void 0 : JSON.stringify(body)
-      });
-      if (res.status === 401 && attempt === 0) {
-        this.session.invalidate();
-        continue;
-      }
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        const error62 = data?.error;
-        const message = typeof error62 === "string" ? error62 : error62 ? JSON.stringify(error62) : `HTTP ${res.status}`;
-        throw new SupportApiError(res.status, `${method} ${path}: ${message}`);
-      }
-      return data;
-    }
-    throw new SupportApiError(401, `${method} ${path}: Unauthorized`);
-  }
-};
-
 // src/core/module.ts
 function createContext(loginCommand) {
-  let api = null;
+  let backend = null;
   return {
-    api() {
-      if (!api) {
+    backend() {
+      if (!backend) {
         const config2 = loadConfig(process.env, loginCommand);
-        api = new SupportApi(config2.supportUrl, new StaffSession(config2));
+        backend = new BackendClient(backendUrls(config2.nhostSubdomain, config2.nhostRegion), new StaffSession(config2));
       }
-      return api;
+      return backend;
     }
   };
 }
@@ -36844,6 +36902,122 @@ async function safely(run) {
       content: [{ type: "text", text: error62 instanceof Error ? error62.message : String(error62) }]
     };
   }
+}
+
+// src/graphql/operations.ts
+var OPERATIONS = [];
+function operation(query) {
+  const name = /^\s*(?:query|mutation)\s+([_A-Za-z][_0-9A-Za-z]*)/.exec(query)?.[1];
+  if (!name) throw new Error(`GraphQL document without an operation name: ${query.slice(0, 60)}`);
+  const op = { name, query };
+  OPERATIONS.push(op);
+  return op;
+}
+var PluginImagesListStyles = operation(`query PluginImagesListStyles {
+  images_styles(order_by: [{ code: asc }]) { id code name published is_default }
+}`);
+var PluginImagesListExercises = operation(`query PluginImagesListExercises($styleId: uuid!) {
+  images_exercise_options { exo_id two_frames }
+  catalog_exercises(order_by: [{ exo_id: asc }]) { exo_id display_name active }
+  images_exercise_images(where: { style_id: { _eq: $styleId } }) {
+    exo_id subject position active review_status drawing_id start_drawing_id
+  }
+}`);
+var PluginImagesGetExercise = operation(`query PluginImagesGetExercise($exoId: Int!, $styleId: uuid!) {
+  images_exercise_options_by_pk(exo_id: $exoId) { two_frames }
+  catalog_exercises(where: { exo_id: { _eq: $exoId } }, limit: 1) {
+    exo_id display_name active
+    localizations { locale description }
+  }
+  images_exercise_images(
+    where: { exo_id: { _eq: $exoId }, style_id: { _eq: $styleId } }
+    order_by: [{ active: desc }, { position: asc_nulls_last }, { created_at: desc }]
+  ) {
+    id exo_id subject file_id image_url position active review_status drawing_id start_drawing_id created_at params
+  }
+}`);
+
+// src/modules/images/board.ts
+var SUBJECTS = ["man", "woman"];
+var REVIEW_STATUSES = ["pending", "approved", "rejected"];
+function framePositionsFor(twoFrames) {
+  return twoFrames ? [0, 2] : [0, 1, 2];
+}
+function resolveTwoFrames(stored, hasImages) {
+  if (stored != null) return stored;
+  return !hasImages;
+}
+function activeByPosition(images) {
+  const map2 = /* @__PURE__ */ new Map();
+  for (const image of images) {
+    if (image.active && image.position != null) map2.set(image.position, image);
+  }
+  return map2;
+}
+function isSequencePublished(images, twoFrames) {
+  const active = activeByPosition(images);
+  const start = active.get(0);
+  if (!start || start.review_status !== "approved") return false;
+  return framePositionsFor(twoFrames).every((position) => {
+    const frame = active.get(position);
+    if (!frame || frame.review_status !== "approved") return false;
+    return position === 0 || frame.start_drawing_id === start.drawing_id;
+  });
+}
+function sequenceState(images, twoFrames) {
+  if (!images.some((image) => image.active && image.position != null)) return "empty";
+  return isSequencePublished(images, twoFrames) ? "published" : "unpublished";
+}
+function reviewCounts(images) {
+  const counts = Object.fromEntries(REVIEW_STATUSES.map((status) => [status, 0]));
+  for (const image of images) counts[image.review_status] += 1;
+  return counts;
+}
+function subjectStatus(images, subject, twoFrames) {
+  const framePositions = framePositionsFor(twoFrames);
+  const mine = images.filter((img) => img.subject === subject);
+  const active = mine.filter((img) => img.active && img.position != null && framePositions.includes(img.position));
+  const activePositions = new Set(active.map((img) => img.position));
+  let status = "empty";
+  if (framePositions.every((p) => activePositions.has(p))) status = "complete";
+  else if (active.length > 0) status = "partial";
+  else if (mine.length > 0) status = "inactive_only";
+  return { subject, status, sequence: sequenceState(mine, twoFrames) };
+}
+function boardStatus(bySubject, imageCount) {
+  if (bySubject.every((s) => s.status === "complete")) return "complete";
+  if (bySubject.some((s) => s.status === "complete" || s.status === "partial")) return "partial";
+  if (imageCount > 0) return "inactive_only";
+  return "empty";
+}
+function englishDescription(localizations) {
+  const en = localizations.find((item) => item.locale === "en");
+  return en?.description?.trim() || localizations.find((item) => item.description)?.description || "";
+}
+function toBoardItem(exercise, images, storedTwoFrames, description = null) {
+  const twoFrames = resolveTwoFrames(storedTwoFrames, images.length > 0);
+  const bySubject = SUBJECTS.map((subject) => subjectStatus(images, subject, twoFrames));
+  return {
+    exo_id: exercise.exo_id,
+    display_name: exercise.display_name,
+    active: exercise.active,
+    two_frames: twoFrames,
+    frame_positions: framePositionsFor(twoFrames),
+    status: boardStatus(bySubject, images.length),
+    review_counts: reviewCounts(images),
+    by_subject: bySubject,
+    description
+  };
+}
+function buildBoard(data) {
+  const byExo = /* @__PURE__ */ new Map();
+  for (const img of data.images_exercise_images) {
+    const list = byExo.get(img.exo_id) ?? [];
+    list.push(img);
+    byExo.set(img.exo_id, list);
+  }
+  const options = new Map(data.images_exercise_options.map((o) => [o.exo_id, o.two_frames]));
+  return data.catalog_exercises.map((ex) => toBoardItem(ex, byExo.get(ex.exo_id) ?? [], options.get(ex.exo_id)));
 }
 
 // src/modules/images/frames.ts
@@ -36903,25 +37077,32 @@ function describeImage(image) {
     image_url: image.image_url
   };
 }
-function thumbUrl(imageUrl, width, quality = 80) {
-  const separator = imageUrl.includes("?") ? "&" : "?";
-  return `${imageUrl}${separator}w=${width}&q=${quality}`;
-}
 
 // src/modules/images/index.ts
-var SUBJECTS = ["man", "woman"];
-async function defaultStyle(api) {
-  const { styles } = await api.get("/api/images/styles");
+async function defaultStyle(backend) {
+  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
   const style = styles.find((s) => s.is_default) ?? styles[0];
-  if (!style) throw new Error("Support has no image style.");
+  if (!style) throw new Error("The backend has no image style.");
   return style;
 }
-async function imageBlock(imageUrl, width) {
-  const res = await fetch(thumbUrl(imageUrl, width));
-  if (!res.ok) return { type: "text", text: `(image not readable: HTTP ${res.status} for ${imageUrl})` };
-  const mimeType = res.headers.get("content-type")?.split(";")[0] || "image/webp";
-  const data = Buffer.from(await res.arrayBuffer()).toString("base64");
-  return { type: "image", data, mimeType };
+async function getExercise(backend, exoId, styleId) {
+  const data = await backend.graphql(PluginImagesGetExercise, { exoId, styleId });
+  const exercise = data.catalog_exercises[0];
+  if (!exercise) throw new Error(`Exercise #${exoId} not found in the catalog.`);
+  const images = data.images_exercise_images;
+  const description = englishDescription(exercise.localizations) || null;
+  return {
+    ...toBoardItem(exercise, images, data.images_exercise_options_by_pk?.two_frames, description),
+    images
+  };
+}
+async function imageBlock(backend, image, width) {
+  try {
+    const { bytes, mimeType } = await backend.file(image.file_id, { w: width, q: 80 });
+    return { type: "image", data: bytes.toString("base64"), mimeType: mimeType.startsWith("image/") ? mimeType : "image/webp" };
+  } catch (error62) {
+    return { type: "text", text: `(image not readable: ${error62 instanceof Error ? error62.message : String(error62)})` };
+  }
 }
 function register(server2, ctx2) {
   server2.registerTool(
@@ -36938,11 +37119,9 @@ function register(server2, ctx2) {
       }
     },
     ({ review, status, missing_subject, query, limit }) => safely(async () => {
-      const api = ctx2.api();
-      const style = await defaultStyle(api);
-      const { exercises } = await api.get("/api/images/exercises", {
-        style: style.id
-      });
+      const backend = ctx2.backend();
+      const style = await defaultStyle(backend);
+      const exercises = buildBoard(await backend.graphql(PluginImagesListExercises, { styleId: style.id }));
       const matching = exercises.filter(
         (ex) => matchesFilters(ex, { review, status, missingSubject: missing_subject, query })
       );
@@ -36968,11 +37147,9 @@ function register(server2, ctx2) {
       }
     },
     ({ exo_id, subject, show_images, show_candidates, image_width }) => safely(async () => {
-      const api = ctx2.api();
-      const style = await defaultStyle(api);
-      const { exercise } = await api.get(`/api/images/exercises/${exo_id}`, {
-        style: style.id
-      });
+      const backend = ctx2.backend();
+      const style = await defaultStyle(backend);
+      const exercise = await getExercise(backend, exo_id, style.id);
       const subjects = subject ? [subject] : SUBJECTS;
       const loop = playback(exercise.frame_positions);
       const summary = {
@@ -37003,7 +37180,7 @@ function register(server2, ctx2) {
             for (const img of list) {
               const d = describeImage(img);
               content.push({ type: "text", text: `${s} \xB7 ${kind} \xB7 ${d.frame} \xB7 ${img.id}` });
-              content.push(await imageBlock(img.image_url, image_width));
+              content.push(await imageBlock(backend, img, image_width));
             }
           }
         }

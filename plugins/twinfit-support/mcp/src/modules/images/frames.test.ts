@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchesFilters, playback, subjectImages, thumbUrl } from "./frames.ts";
+import { matchesFilters, playback, subjectImages } from "./frames.ts";
 import type { ExerciseImage, ExerciseImageBoardItem } from "./types.ts";
 
 test("playback follows the app: 3 frames loop Start Mid End Mid, 2 frames alternate", () => {
@@ -17,8 +17,8 @@ const board = (patch: Partial<ExerciseImageBoardItem>): ExerciseImageBoardItem =
   status: "complete",
   review_counts: { pending: 0, approved: 6, rejected: 0 },
   by_subject: [
-    { subject: "man", status: "complete", sequence: "published", active_frames: [] },
-    { subject: "woman", status: "complete", sequence: "published", active_frames: [] },
+    { subject: "man", status: "complete", sequence: "published" },
+    { subject: "woman", status: "complete", sequence: "published" },
   ],
   description: null,
   ...patch,
@@ -29,8 +29,8 @@ test("matchesFilters: review, missing subject and query", () => {
   assert.equal(matchesFilters(board({ review_counts: { pending: 2, approved: 0, rejected: 0 } }), { review: "pending" }), true);
   const womanMissing = board({
     by_subject: [
-      { subject: "man", status: "complete", sequence: "published", active_frames: [] },
-      { subject: "woman", status: "inactive_only", sequence: "empty", active_frames: [] },
+      { subject: "man", status: "complete", sequence: "published" },
+      { subject: "woman", status: "inactive_only", sequence: "empty" },
     ],
   });
   assert.equal(matchesFilters(womanMissing, { missingSubject: "woman" }), true);
@@ -44,6 +44,7 @@ const image = (patch: Partial<ExerciseImage>): ExerciseImage => ({
   id: "i",
   exo_id: 18,
   subject: "man",
+  file_id: "f",
   image_url: "https://x/files/f",
   position: null,
   active: false,
@@ -67,9 +68,4 @@ test("subjectImages splits live frames by position and candidates newest first, 
   const { live, candidates } = subjectImages(images, "man");
   assert.deepEqual(live.map((i) => i.id), ["start", "end"]);
   assert.deepEqual(candidates.map((i) => i.id), ["new", "old"]);
-});
-
-test("thumbUrl adds the Storage resize parameters", () => {
-  assert.equal(thumbUrl("https://x/files/f", 384), "https://x/files/f?w=384&q=80");
-  assert.equal(thumbUrl("https://x/files/f?a=1", 128, 70), "https://x/files/f?a=1&w=128&q=70");
 });

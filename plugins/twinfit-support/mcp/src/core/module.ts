@@ -1,12 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { StaffSession } from "./auth.ts";
+import { BackendClient, backendUrls } from "./backend.ts";
 import { loadConfig } from "./config.ts";
-import { SupportApi } from "./support-api.ts";
 
-/** What every module gets: the Support API, created on first use so the server starts unconfigured. */
+/** What every module gets: the backend client, created on first use so the server starts unconfigured. */
 export type ModuleContext = {
-  api(): SupportApi;
+  backend(): BackendClient;
 };
 
 /**
@@ -20,14 +20,14 @@ export type ToolkitModule = {
 
 /** `loginCommand`: how to run this plugin's login, quoted when the staff token is missing. */
 export function createContext(loginCommand?: string): ModuleContext {
-  let api: SupportApi | null = null;
+  let backend: BackendClient | null = null;
   return {
-    api() {
-      if (!api) {
+    backend() {
+      if (!backend) {
         const config = loadConfig(process.env, loginCommand);
-        api = new SupportApi(config.supportUrl, new StaffSession(config));
+        backend = new BackendClient(backendUrls(config.nhostSubdomain, config.nhostRegion), new StaffSession(config));
       }
-      return api;
+      return backend;
     },
   };
 }

@@ -1,38 +1,20 @@
-// The parts of Support's image API responses this module reads (src/lib/images/types.ts in the
-// Support app is the source; keep these in step with it).
+// What the images tools work with, built from the backend rows (src/graphql/operations.ts). The
+// shapes follow Support's src/lib/images/types.ts, limited to what the tools use.
+import type { ExerciseImageRow, StyleRow } from "../../graphql/operations.ts";
 
 export type Subject = "man" | "woman";
 export type ReviewStatus = "pending" | "approved" | "rejected";
 export type SequenceState = "published" | "unpublished" | "empty";
 export type BoardStatus = "complete" | "partial" | "inactive_only" | "empty";
 
-export type ImageStyle = {
-  id: string;
-  code: string;
-  name: string;
-  published: boolean;
-  is_default: boolean;
-};
+export type ImageStyle = StyleRow;
 
-export type ExerciseImage = {
-  id: string;
-  exo_id: number;
-  subject: Subject;
-  image_url: string;
-  position: number | null;
-  active: boolean;
-  review_status: ReviewStatus;
-  drawing_id: string;
-  start_drawing_id: string | null;
-  created_at: string;
-  params: { target_position?: number | null } | null;
-};
+export type ExerciseImage = ExerciseImageRow;
 
 export type SubjectFrameStatus = {
   subject: Subject;
   status: BoardStatus;
   sequence: SequenceState;
-  active_frames: { position: number; image_url: string }[];
 };
 
 export type ExerciseImageBoardItem = {

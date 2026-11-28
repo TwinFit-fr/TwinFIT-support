@@ -16,7 +16,6 @@ import {
 } from "./nhost-auth.ts";
 
 const config: Config = {
-  supportUrl: "https://support.test",
   nhostSubdomain: "sub",
   nhostRegion: "eu-central-1",
   staffPat: "pat-123",
@@ -46,12 +45,9 @@ test("loadConfig names what is missing and how to log in, with the command when 
   );
 });
 
-test("loadConfig has no Nhost default, defaults the Support URL and trims its trailing slash", () => {
+test("loadConfig reads only the Nhost project and the staff token", () => {
   const env = { ...NO_FILE, TWINFIT_STAFF_PAT: "p", NHOST_SUBDOMAIN: "test", NHOST_REGION: "r" };
-  const c = loadConfig(env);
-  assert.equal(c.supportUrl, "https://twinfit-support.vercel.app");
-  assert.equal(c.nhostSubdomain, "test");
-  assert.equal(loadConfig({ ...env, TWINFIT_SUPPORT_URL: "http://localhost:3000/" }).supportUrl, "http://localhost:3000");
+  assert.deepEqual(loadConfig(env), { nhostSubdomain: "test", nhostRegion: "r", staffPat: "p" });
 });
 
 test("login inputs: subdomain and region checks, empty answer keeps the current value", () => {
@@ -81,12 +77,12 @@ test("writeEnvValues creates the folder (700) and file (600), replaces keys and 
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(path).mode & 0o777, 0o600);
 
-  writeFileSync(path, "# mine\nTWINFIT_SUPPORT_URL=http://localhost:3000\nTWINFIT_STAFF_PAT=one\n", { mode: 0o644 });
+  writeFileSync(path, "# mine\nOTHER=kept\nTWINFIT_STAFF_PAT=one\n", { mode: 0o644 });
   writeEnvValues(path, { TWINFIT_STAFF_PAT: "two", NHOST_REGION: "eu-central-1" });
   assert.equal(statSync(path).mode & 0o777, 0o600);
   assert.equal(
     readFileSync(path, "utf8"),
-    "# mine\nTWINFIT_SUPPORT_URL=http://localhost:3000\nTWINFIT_STAFF_PAT=two\nNHOST_REGION=eu-central-1\n",
+    "# mine\nOTHER=kept\nTWINFIT_STAFF_PAT=two\nNHOST_REGION=eu-central-1\n",
   );
 });
 

@@ -1,35 +1,45 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { BackendClient } from "../../core/backend.ts";
 import { jsonResult, safely, type ModuleContext, type ToolkitModule } from "../../core/module.ts";
-import type { SupportApi } from "../../core/support-api.ts";
-import {
-  POSITION_LABEL,
-  describeImage,
-  matchesFilters,
-  playback,
-  subjectImages,
-  summarize,
-  thumbUrl,
-} from "./frames.ts";
-import type { ExerciseImage, ExerciseImageBoardItem, ExerciseImageDetail, ImageStyle, Subject } from "./types.ts";
+import { PluginImagesGetExercise, PluginImagesListExercises, PluginImagesListStyles } from "../../graphql/operations.ts";
+import { SUBJECTS, buildBoard, englishDescription, toBoardItem } from "./board.ts";
+import { POSITION_LABEL, describeImage, matchesFilters, playback, subjectImages, summarize } from "./frames.ts";
+import type { ExerciseImage, ExerciseImageDetail, ImageStyle } from "./types.ts";
 
-const SUBJECTS: Subject[] = ["man", "woman"];
-
-async function defaultStyle(api: SupportApi): Promise<ImageStyle> {
-  const { styles } = await api.get<{ styles: ImageStyle[] }>("/api/images/styles");
+/** The default style (`is_default`), else the first by code. */
+async function defaultStyle(backend: BackendClient): Promise<ImageStyle> {
+  const { images_styles: styles } = await backend.graphql(PluginImagesListStyles);
   const style = styles.find((s) => s.is_default) ?? styles[0];
-  if (!style) throw new Error("Support has no image style.");
+  if (!style) throw new Error("The backend has no image style.");
   return style;
 }
 
-/** The image as an MCP image block, resized by Nhost Storage so the agent can look at it. */
-async function imageBlock(imageUrl: string, width: number): Promise<CallToolResult["content"][number]> {
-  const res = await fetch(thumbUrl(imageUrl, width));
-  if (!res.ok) return { type: "text", text: `(image not readable: HTTP ${res.status} for ${imageUrl})` };
-  const mimeType = res.headers.get("content-type")?.split(";")[0] || "image/webp";
-  const data = Buffer.from(await res.arrayBuffer()).toString("base64");
-  return { type: "image", data, mimeType };
+async function getExercise(backend: BackendClient, exoId: number, styleId: string): Promise<ExerciseImageDetail> {
+  const data = await backend.graphql(PluginImagesGetExercise, { exoId, styleId });
+  const exercise = data.catalog_exercises[0];
+  if (!exercise) throw new Error(`Exercise #${exoId} not found in the catalog.`);
+  const images = data.images_exercise_images;
+  const description = englishDescription(exercise.localizations) || null;
+  return {
+    ...toBoardItem(exercise, images, data.images_exercise_options_by_pk?.two_frames, description),
+    images,
+  };
+}
+
+/** The image as an MCP image block, downloaded from Storage and resized by it so the agent can look at it. */
+async function imageBlock(
+  backend: BackendClient,
+  image: ExerciseImage,
+  width: number,
+): Promise<CallToolResult["content"][number]> {
+  try {
+    const { bytes, mimeType } = await backend.file(image.file_id, { w: width, q: 80 });
+    return { type: "image", data: bytes.toString("base64"), mimeType: mimeType.startsWith("image/") ? mimeType : "image/webp" };
+  } catch (error) {
+    return { type: "text", text: `(image not readable: ${error instanceof Error ? error.message : String(error)})` };
+  }
 }
 
 function register(server: McpServer, ctx: ModuleContext) {
@@ -52,11 +62,9 @@ function register(server: McpServer, ctx: ModuleContext) {
     },
     ({ review, status, missing_subject, query, limit }) =>
       safely(async () => {
-        const api = ctx.api();
-        const style = await defaultStyle(api);
-        const { exercises } = await api.get<{ exercises: ExerciseImageBoardItem[] }>("/api/images/exercises", {
-          style: style.id,
-        });
+        const backend = ctx.backend();
+        const style = await defaultStyle(backend);
+        const exercises = buildBoard(await backend.graphql(PluginImagesListExercises, { styleId: style.id }));
         const matching = exercises.filter((ex) =>
           matchesFilters(ex, { review, status, missingSubject: missing_subject, query }),
         );
@@ -85,11 +93,9 @@ function register(server: McpServer, ctx: ModuleContext) {
     },
     ({ exo_id, subject, show_images, show_candidates, image_width }) =>
       safely(async () => {
-        const api = ctx.api();
-        const style = await defaultStyle(api);
-        const { exercise } = await api.get<{ exercise: ExerciseImageDetail }>(`/api/images/exercises/${exo_id}`, {
-          style: style.id,
-        });
+        const backend = ctx.backend();
+        const style = await defaultStyle(backend);
+        const exercise = await getExercise(backend, exo_id, style.id);
         const subjects = subject ? [subject] : SUBJECTS;
         const loop = playback(exercise.frame_positions);
         const summary = {
@@ -121,7 +127,7 @@ function register(server: McpServer, ctx: ModuleContext) {
               for (const img of list) {
                 const d = describeImage(img);
                 content.push({ type: "text", text: `${s} · ${kind} · ${d.frame} · ${img.id}` });
-                content.push(await imageBlock(img.image_url, image_width));
+                content.push(await imageBlock(backend, img, image_width));
               }
             }
           }

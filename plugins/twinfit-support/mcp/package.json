@@ -2,13 +2,14 @@
   "name": "twinfit-support-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "Local MCP server of the twinfit-support Claude Code plugin: one module per Support domain, calling the Support API with a staff token.",
+  "description": "Local MCP server of the twinfit-support Claude Code plugin: one module per Support domain, reading and writing through the TwinFIT backend (Hasura GraphQL, Nhost Storage) with a staff token.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test && node build.mjs --check"
+    "graphql-manifest": "node scripts/graphql-manifest.ts",
+    "check": "npm run typecheck && npm test && node scripts/graphql-manifest.ts --check && node build.mjs --check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@types/node": "24.19.2",
     "esbuild": "0.28.2",
+    "graphql": "16.14.2",
     "typescript": "5.9.3"
   }
 }

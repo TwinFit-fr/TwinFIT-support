@@ -13,7 +13,7 @@ Every rule here comes from the product owner's review of real cases. Add a rule 
 - `images_get_exercise`: one exercise's live frames and candidates per subject, with ids, review status, the Start each Mid/End was drawn on, and the app's loop timing; `show_images` / `show_candidates` return the frames as images. Read-only.
 - Not here yet: generating, checking, uploading and publishing. Until they are, those steps are done by hand only on the product owner's explicit order.
 
-The server calls Support's API as a staff member; setup is in the plugin README.
+The server reads the backend directly (Hasura GraphQL and Nhost Storage) as a staff member; Support is not involved. Setup is in the plugin README.
 
 ## 1. How the app plays a sequence
 
@@ -39,7 +39,7 @@ Consequences:
   - A sequence that starts at the peak with the neutral pose as Mid is CORRECT. Do not "fix" it into neutral → half → peak. (Cases 18 Reverse Lunge woman and 28 Cross-Body Hammer Curl woman, 2026-11-28.)
 - **A jump in the movement**: a middle position that is not between Start and End, so two frames cannot suggest it (a burpee, a clean).
 
-Any other exercise with three frames is a candidate to go back to two (Support's "two frames" option, `PATCH /api/images/exercises/<exo_id>`). Changing it changes what the app plays: propose it, never do it without the product owner's yes.
+Any other exercise with three frames is a candidate to go back to two (the exercise's "two frames" option in Support, `images.exercise_options.two_frames`). Changing it changes what the app plays: propose it, never do it without the product owner's yes.
 
 ## 3. What moves and what stays still
 

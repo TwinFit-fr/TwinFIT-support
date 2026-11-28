@@ -81,9 +81,3 @@ export function describeImage(image: ExerciseImage) {
     image_url: image.image_url,
   };
 }
-
-/** Nhost Storage resize, as the app and Support do for thumbnails. */
-export function thumbUrl(imageUrl: string, width: number, quality = 80): string {
-  const separator = imageUrl.includes("?") ? "&" : "?";
-  return `${imageUrl}${separator}w=${width}&q=${quality}`;
-}
