@@ -1,38 +1,44 @@
-// Bundles the server into one file, dist/server.mjs, committed so the plugin runs with plain `node`
-// (an installed plugin is a copy of this folder without node_modules).
-// `node build.mjs --check` fails when the committed bundle is not the one the sources build.
+// Bundles the server (dist/server.mjs) and the login (dist/login.mjs), committed so the plugin runs
+// with plain `node` (an installed plugin is a copy of this folder without node_modules).
+// `node build.mjs --check` fails when a committed bundle is not the one the sources build.
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 
 const check = process.argv.includes("--check");
-const outfile = "dist/server.mjs";
 
 const result = await build({
-  entryPoints: ["src/server.ts"],
+  entryPoints: { server: "src/server.ts", login: "src/cli/login.ts" },
   bundle: true,
   platform: "node",
   target: "node20",
   format: "esm",
-  outfile,
+  outdir: "dist",
+  outExtension: { ".js": ".mjs" },
   write: !check,
   legalComments: "none",
   banner: {
-    // Some CommonJS dependencies call require(); give the ESM bundle one.
+    // Some CommonJS dependencies call require(); give the ESM bundles one.
     js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
   },
 });
 
 if (check) {
-  const built = result.outputFiles[0].text;
-  let committed = "";
-  try {
-    committed = readFileSync(outfile, "utf8");
-  } catch {
-    /* missing bundle */
+  let stale = false;
+  for (const file of result.outputFiles) {
+    const path = relative(process.cwd(), file.path);
+    let committed = "";
+    try {
+      committed = readFileSync(file.path, "utf8");
+    } catch {
+      /* missing bundle */
+    }
+    if (file.text !== committed) {
+      console.error(`${path} is out of date: run npm run build in plugins/twinfit-support/mcp and commit it.`);
+      stale = true;
+    } else {
+      console.log(`${path} is up to date.`);
+    }
   }
-  if (built !== committed) {
-    console.error(`${outfile} is out of date: run npm run build in plugins/twinfit-support/mcp and commit it.`);
-    process.exit(1);
-  }
-  console.log(`${outfile} is up to date.`);
+  if (stale) process.exit(1);
 }

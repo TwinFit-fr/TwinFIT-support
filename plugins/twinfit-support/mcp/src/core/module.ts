@@ -18,12 +18,13 @@ export type ToolkitModule = {
   register(server: McpServer, ctx: ModuleContext): void;
 };
 
-export function createContext(): ModuleContext {
+/** `loginCommand`: how to run this plugin's login, quoted when the staff token is missing. */
+export function createContext(loginCommand?: string): ModuleContext {
   let api: SupportApi | null = null;
   return {
     api() {
       if (!api) {
-        const config = loadConfig();
+        const config = loadConfig(process.env, loginCommand);
         api = new SupportApi(config.supportUrl, new StaffSession(config));
       }
       return api;

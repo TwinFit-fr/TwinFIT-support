@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** What the server needs to reach Support as a staff member. */
 export type Config = {
@@ -32,20 +32,42 @@ export function parseEnvFile(text: string): Record<string, string> {
   return values;
 }
 
+/**
+ * Sets `values` in the env file at `path`, keeping its other lines (comments included). Creates
+ * the folder (mode 700) and the file (mode 600); an existing file is set back to 600.
+ */
+export function writeEnvValues(path: string, values: Record<string, string>): void {
+  const lines = existsSync(path) ? readFileSync(path, "utf8").split(/\r?\n/) : [];
+  const keys = Object.keys(values);
+  const kept = lines.filter((line) => {
+    const eq = line.indexOf("=");
+    return line.trim() !== "" && !(eq > 0 && keys.includes(line.slice(0, eq).trim()));
+  });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const text = [...kept, ...keys.map((key) => `${key}=${values[key]}`)].join("\n") + "\n";
+  writeFileSync(path, text, { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
 /** The env file: TWINFIT_SUPPORT_ENV_FILE, else ~/.config/twinfit-support/.env. */
 export function envFilePath(env: NodeJS.ProcessEnv = process.env): string {
   return env.TWINFIT_SUPPORT_ENV_FILE || join(homedir(), ".config", "twinfit-support", ".env");
 }
 
-/**
- * Reads the configuration from the environment, then from the env file. Throws one error that
- * names every missing variable, so a tool call says what to set up.
- */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const path = envFilePath(env);
-  const file = existsSync(path) ? parseEnvFile(readFileSync(path, "utf8")) : {};
-  const get = (key: string) => env[key] || file[key] || "";
+/** The env file's values, or none when it does not exist. */
+export function readEnvFile(path: string): Record<string, string> {
+  return existsSync(path) ? parseEnvFile(readFileSync(path, "utf8")) : {};
+}
 
+/**
+ * Reads the configuration from the environment, then from the env file. The Nhost project and the
+ * staff token have no default (nothing about the project lives in the repo); when one is missing
+ * the error says how to set them (`loginCommand`: the command that runs this plugin's login).
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, loginCommand?: string): Config {
+  const path = envFilePath(env);
+  const file = readEnvFile(path);
+  const get = (key: string) => env[key] || file[key] || "";
   const config: Config = {
     supportUrl: (get("TWINFIT_SUPPORT_URL") || DEFAULT_SUPPORT_URL).replace(/\/+$/, ""),
     nhostSubdomain: get("NHOST_SUBDOMAIN"),
@@ -60,9 +82,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .filter(([, value]) => !value)
     .map(([key]) => key);
   if (missing.length) {
-    throw new Error(
-      `twinfit-support is not configured: set ${missing.join(", ")} in the environment or in ${path}.`,
-    );
+    const how = loginCommand
+      ? `Run the plugin's login once in your own terminal (not through Claude: it asks for the Nhost project and a staff token or the code sent to your email): ${loginCommand}`
+      : "Run the plugin's login once in your own terminal (see the plugin README, First use).";
+    throw new Error(`twinfit-support is not configured (missing ${missing.join(", ")} in ${path}). ${how}`);
   }
   return config;
 }
