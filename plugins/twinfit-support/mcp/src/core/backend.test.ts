@@ -54,6 +54,10 @@ test("backendUrls: Hasura GraphQL and Storage of the project", () => {
     graphqlUrl: "https://sub.hasura.eu-central-1.nhost.run/v1/graphql",
     storageUrl: "https://sub.storage.eu-central-1.nhost.run/v1",
   });
+  assert.deepEqual(backendUrls("local", "local", "8443"), {
+    graphqlUrl: "https://local.hasura.local.nhost.run:8443/v1/graphql",
+    storageUrl: "https://local.storage.local.nhost.run:8443/v1",
+  });
 });
 
 test("hasuraRole: admin > staff, as Support's resolveSupportHasuraRole; neither is refused", () => {

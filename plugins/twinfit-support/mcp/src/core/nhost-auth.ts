@@ -5,8 +5,13 @@ export type AuthSession = {
   user?: { roles?: string[] } | null;
 };
 
-export function authBaseUrl(subdomain: string, region: string): string {
-  return `https://${subdomain}.auth.${region}.nhost.run/v1`;
+/** `https://<subdomain>.<service>.<region>.nhost.run[:port]/v1`; `port` only for a local stack not on 443. */
+export function nhostServiceUrl(service: string, subdomain: string, region: string, port = ""): string {
+  return `https://${subdomain}.${service}.${region}.nhost.run${port ? `:${port}` : ""}/v1`;
+}
+
+export function authBaseUrl(subdomain: string, region: string, port = ""): string {
+  return nhostServiceUrl("auth", subdomain, region, port);
 }
 
 async function post<T>(

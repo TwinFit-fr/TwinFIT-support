@@ -40,8 +40,11 @@ function readEnvFile(path) {
 }
 
 // src/core/nhost-auth.ts
-function authBaseUrl(subdomain, region) {
-  return `https://${subdomain}.auth.${region}.nhost.run/v1`;
+function nhostServiceUrl(service, subdomain, region, port = "") {
+  return `https://${subdomain}.${service}.${region}.nhost.run${port ? `:${port}` : ""}/v1`;
+}
+function authBaseUrl(subdomain, region, port = "") {
+  return nhostServiceUrl("auth", subdomain, region, port);
 }
 async function post(fetchImpl, url, body, accessToken) {
   const res = await fetchImpl(url, {

@@ -6,7 +6,7 @@ const RENEW_MARGIN_MS = 60_000;
 
 type SignInResponse = {
   session?: { accessToken?: string; accessTokenExpiresIn?: number } | null;
-  error?: { message?: string } | null;
+  error?: { message?: string } | string | null;
   message?: string;
 };
 
@@ -29,7 +29,7 @@ export class StaffSession {
   }
 
   authUrl(): string {
-    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion);
+    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion, this.config.nhostPort);
   }
 
   /** A valid access token, signing in again when the cached one is about to expire. */
@@ -56,7 +56,8 @@ export class StaffSession {
     const body = (await res.json().catch(() => ({}))) as SignInResponse;
     const token = body.session?.accessToken;
     if (!res.ok || !token) {
-      const reason = body.error?.message || body.message || `HTTP ${res.status}`;
+      const error = typeof body.error === "string" ? body.error : body.error?.message;
+      const reason = body.message || error || `HTTP ${res.status}`;
       throw new Error(`Staff sign-in with the personal access token failed: ${reason}`);
     }
     this.accessToken = token;

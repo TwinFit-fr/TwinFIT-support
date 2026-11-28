@@ -6,6 +6,11 @@ import { dirname, join } from "node:path";
 export type Config = {
   nhostSubdomain: string;
   nhostRegion: string;
+  /**
+   * HTTPS port of the Nhost services, empty for the default (443). Only a local Nhost stack started
+   * on another port needs it (`TWINFIT_NHOST_PORT=8443` with `NHOST_SUBDOMAIN=local`, `NHOST_REGION=local`).
+   */
+  nhostPort: string;
   /** Nhost personal access token of a staff (or admin) account. Never logged. */
   staffPat: string;
 };
@@ -67,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, loginCommand?: 
   const config: Config = {
     nhostSubdomain: get("NHOST_SUBDOMAIN"),
     nhostRegion: get("NHOST_REGION"),
+    nhostPort: get("TWINFIT_NHOST_PORT"),
     staffPat: get("TWINFIT_STAFF_PAT"),
   };
   const missing = [
@@ -76,6 +82,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, loginCommand?: 
   ]
     .filter(([, value]) => !value)
     .map(([key]) => key);
+  if (config.nhostPort && !/^\d{1,5}$/.test(config.nhostPort)) {
+    throw new Error(`TWINFIT_NHOST_PORT must be a port number (got ${JSON.stringify(config.nhostPort)}).`);
+  }
   if (missing.length) {
     const how = loginCommand
       ? `Run the plugin's login once in your own terminal (not through Claude: it asks for the Nhost project and a staff token or the code sent to your email): ${loginCommand}`

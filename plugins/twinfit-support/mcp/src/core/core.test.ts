@@ -19,6 +19,7 @@ const config: Config = {
   nhostSubdomain: "sub",
   nhostRegion: "eu-central-1",
   staffPat: "pat-123",
+  nhostPort: "",
 };
 
 const NO_FILE = { TWINFIT_SUPPORT_ENV_FILE: "/nonexistent/.env" };
@@ -47,7 +48,19 @@ test("loadConfig names what is missing and how to log in, with the command when 
 
 test("loadConfig reads only the Nhost project and the staff token", () => {
   const env = { ...NO_FILE, TWINFIT_STAFF_PAT: "p", NHOST_SUBDOMAIN: "test", NHOST_REGION: "r" };
-  assert.deepEqual(loadConfig(env), { nhostSubdomain: "test", nhostRegion: "r", staffPat: "p" });
+  assert.deepEqual(loadConfig(env), { nhostSubdomain: "test", nhostRegion: "r", staffPat: "p", nhostPort: "" });
+  assert.equal(loadConfig({ ...env, TWINFIT_NHOST_PORT: "8443" }).nhostPort, "8443");
+  assert.throws(() => loadConfig({ ...env, TWINFIT_NHOST_PORT: "https://x" }), /TWINFIT_NHOST_PORT must be a port number/);
+});
+
+test("a local stack on another port: every service URL carries it", async () => {
+  const calls: string[] = [];
+  const fakeFetch = (async (url: string) => {
+    calls.push(url);
+    return new Response(JSON.stringify({ session: { accessToken: "t", accessTokenExpiresIn: 900 } }));
+  }) as typeof fetch;
+  await new StaffSession({ ...config, nhostSubdomain: "local", nhostRegion: "local", nhostPort: "8443" }, fakeFetch).token();
+  assert.equal(calls[0], "https://local.auth.local.nhost.run:8443/v1/signin/pat");
 });
 
 test("login inputs: subdomain and region checks, empty answer keeps the current value", () => {
@@ -111,6 +124,16 @@ test("StaffSession reports a failed sign-in without the token", async () => {
     assert.doesNotMatch(error.message, /pat-123/);
     return true;
   });
+});
+
+test("StaffSession names Nhost's error when the token is malformed or expired", async () => {
+  for (const [body, expected] of [
+    [{ error: "schema-validation-error", reason: "string doesn't match" }, /schema-validation-error/],
+    [{ error: "invalid-pat", message: "Invalid or expired personal access token", status: 401 }, /Invalid or expired/],
+  ] as const) {
+    const fakeFetch = (async () => new Response(JSON.stringify(body), { status: 400 })) as unknown as typeof fetch;
+    await assert.rejects(new StaffSession(config, fakeFetch).token(), expected);
+  }
 });
 
 test("login flow: email code, verify, staff check, personal access token", async () => {

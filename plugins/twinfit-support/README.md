@@ -54,12 +54,13 @@ Installing the plugin gives no access yet: each person logs in once with their o
 
 ## Configuration
 
-The server reads these variables from the environment, then from `~/.config/twinfit-support/.env` (or the file named by `TWINFIT_SUPPORT_ENV_FILE`). The login writes them; you never need to edit the file by hand. None of them is in the repo.
+The server reads these variables from the environment, then from `~/.config/twinfit-support/.env` (or the file named by `TWINFIT_SUPPORT_ENV_FILE`). The login writes the first three; you never need to edit the file by hand. None of them is in the repo.
 
 | Variable | Value |
 |---|---|
 | `TWINFIT_STAFF_PAT` | Personal access token of a staff account (Nhost Auth). Required. Keep it out of the repo |
 | `NHOST_SUBDOMAIN`, `NHOST_REGION` | The Nhost project (production or a test one). Required; the Auth, Hasura and Storage URLs come from them |
+| `TWINFIT_NHOST_PORT` | Local stack only: the HTTPS port of a local Nhost stack that is not on 443 (e.g. `8443`, with `NHOST_SUBDOMAIN=local`, `NHOST_REGION=local`). Unset otherwise |
 
 The token is exchanged for a short-lived staff access token on first use and renewed before it expires. The server starts without them; a tool call then says what is missing and the exact login command.
 

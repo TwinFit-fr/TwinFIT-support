@@ -36658,8 +36658,11 @@ var StdioServerTransport = class {
 };
 
 // src/core/nhost-auth.ts
-function authBaseUrl(subdomain, region) {
-  return `https://${subdomain}.auth.${region}.nhost.run/v1`;
+function nhostServiceUrl(service, subdomain, region, port = "") {
+  return `https://${subdomain}.${service}.${region}.nhost.run${port ? `:${port}` : ""}/v1`;
+}
+function authBaseUrl(subdomain, region, port = "") {
+  return nhostServiceUrl("auth", subdomain, region, port);
 }
 
 // src/core/auth.ts
@@ -36677,7 +36680,7 @@ var StaffSession = class {
     this.now = now;
   }
   authUrl() {
-    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion);
+    return authBaseUrl(this.config.nhostSubdomain, this.config.nhostRegion, this.config.nhostPort);
   }
   /** A valid access token, signing in again when the cached one is about to expire. */
   async token() {
@@ -36701,7 +36704,8 @@ var StaffSession = class {
     const body = await res.json().catch(() => ({}));
     const token = body.session?.accessToken;
     if (!res.ok || !token) {
-      const reason = body.error?.message || body.message || `HTTP ${res.status}`;
+      const error62 = typeof body.error === "string" ? body.error : body.error?.message;
+      const reason = body.message || error62 || `HTTP ${res.status}`;
       throw new Error(`Staff sign-in with the personal access token failed: ${reason}`);
     }
     this.accessToken = token;
@@ -36750,10 +36754,10 @@ var BackendError = class extends Error {
     this.status = status;
   }
 };
-function backendUrls(subdomain, region) {
+function backendUrls(subdomain, region, port = "") {
   return {
-    graphqlUrl: `https://${subdomain}.hasura.${region}.nhost.run/v1/graphql`,
-    storageUrl: `https://${subdomain}.storage.${region}.nhost.run/v1`
+    graphqlUrl: `${nhostServiceUrl("hasura", subdomain, region, port)}/graphql`,
+    storageUrl: nhostServiceUrl("storage", subdomain, region, port)
   };
 }
 function hasuraErrorMessage(errors) {
@@ -36863,6 +36867,7 @@ function loadConfig(env = process.env, loginCommand) {
   const config2 = {
     nhostSubdomain: get("NHOST_SUBDOMAIN"),
     nhostRegion: get("NHOST_REGION"),
+    nhostPort: get("TWINFIT_NHOST_PORT"),
     staffPat: get("TWINFIT_STAFF_PAT")
   };
   const missing = [
@@ -36870,6 +36875,9 @@ function loadConfig(env = process.env, loginCommand) {
     ["NHOST_REGION", config2.nhostRegion],
     ["TWINFIT_STAFF_PAT", config2.staffPat]
   ].filter(([, value]) => !value).map(([key]) => key);
+  if (config2.nhostPort && !/^\d{1,5}$/.test(config2.nhostPort)) {
+    throw new Error(`TWINFIT_NHOST_PORT must be a port number (got ${JSON.stringify(config2.nhostPort)}).`);
+  }
   if (missing.length) {
     const how = loginCommand ? `Run the plugin's login once in your own terminal (not through Claude: it asks for the Nhost project and a staff token or the code sent to your email): ${loginCommand}` : "Run the plugin's login once in your own terminal (see the plugin README, First use).";
     throw new Error(`twinfit-support is not configured (missing ${missing.join(", ")} in ${path}). ${how}`);
@@ -36884,7 +36892,7 @@ function createContext(loginCommand) {
     backend() {
       if (!backend) {
         const config2 = loadConfig(process.env, loginCommand);
-        backend = new BackendClient(backendUrls(config2.nhostSubdomain, config2.nhostRegion), new StaffSession(config2));
+        backend = new BackendClient(backendUrls(config2.nhostSubdomain, config2.nhostRegion, config2.nhostPort), new StaffSession(config2));
       }
       return backend;
     }

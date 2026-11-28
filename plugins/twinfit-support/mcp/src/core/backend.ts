@@ -1,5 +1,6 @@
 import type { Operation } from "../graphql/operations.ts";
 import { hasuraRole } from "./jwt.ts";
+import { nhostServiceUrl } from "./nhost-auth.ts";
 
 /** What the backend client needs from a session: a staff access token, and to drop it after a 401. */
 export type TokenSource = { token(): Promise<string>; invalidate(): void };
@@ -22,10 +23,10 @@ export type BackendUrls = {
 };
 
 /** The project's Hasura and Storage URLs (`https://<subdomain>.<service>.<region>.nhost.run/v1`). */
-export function backendUrls(subdomain: string, region: string): BackendUrls {
+export function backendUrls(subdomain: string, region: string, port = ""): BackendUrls {
   return {
-    graphqlUrl: `https://${subdomain}.hasura.${region}.nhost.run/v1/graphql`,
-    storageUrl: `https://${subdomain}.storage.${region}.nhost.run/v1`,
+    graphqlUrl: `${nhostServiceUrl("hasura", subdomain, region, port)}/graphql`,
+    storageUrl: nhostServiceUrl("storage", subdomain, region, port),
   };
 }
 

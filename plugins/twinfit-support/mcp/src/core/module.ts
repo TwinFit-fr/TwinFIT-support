@@ -25,7 +25,7 @@ export function createContext(loginCommand?: string): ModuleContext {
     backend() {
       if (!backend) {
         const config = loadConfig(process.env, loginCommand);
-        backend = new BackendClient(backendUrls(config.nhostSubdomain, config.nhostRegion), new StaffSession(config));
+        backend = new BackendClient(backendUrls(config.nhostSubdomain, config.nhostRegion, config.nhostPort), new StaffSession(config));
       }
       return backend;
     },
