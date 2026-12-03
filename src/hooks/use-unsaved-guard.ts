@@ -7,8 +7,9 @@ export const UNSAVED_MESSAGE = "You have unsaved changes. Leave and discard them
 /**
  * Warns before the page is unloaded or an in-app link is followed while `dirty`. Next's router has
  * no navigation events, so link clicks are intercepted at the document in the capture phase.
+ * `message` is the in-app link prompt (browsers show their own text on unload).
  */
-export function useUnsavedGuard(dirty: boolean) {
+export function useUnsavedGuard(dirty: boolean, message: string = UNSAVED_MESSAGE) {
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -21,7 +22,7 @@ export function useUnsavedGuard(dirty: boolean) {
       if (!anchor || anchor.getAttribute("target") === "_blank") return;
       const href = anchor.getAttribute("href") ?? "";
       if (href.startsWith("#")) return;
-      if (!window.confirm(UNSAVED_MESSAGE)) {
+      if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -32,5 +33,5 @@ export function useUnsavedGuard(dirty: boolean) {
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("click", onClick, true);
     };
-  }, [dirty]);
+  }, [dirty, message]);
 }
