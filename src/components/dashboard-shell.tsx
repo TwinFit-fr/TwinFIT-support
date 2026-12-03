@@ -6,7 +6,7 @@ import { useSignOut, useUserData } from "@nhost/react";
 import { useState } from "react";
 import { Search, Menu, X, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useIsStaff } from "@/hooks/use-is-staff";
+import { useIsAdmin, useIsStaff } from "@/hooks/use-is-staff";
 import { BackendCompatBanner } from "@/components/backend-compat-banner";
 import { CommandMenu } from "@/components/command-menu";
 import { GenerationIndicator } from "@/components/images/generation-indicator";
@@ -17,6 +17,8 @@ type NavItem = {
   href: string;
   label: string;
   match?: "exact" | "prefix";
+  /** Listed only for admins (the page itself also refuses staff). */
+  adminOnly?: boolean;
 };
 
 const topNav: NavItem[] = [
@@ -45,6 +47,7 @@ const labSubNav: NavItem[] = [
   { href: "/lab", label: "Stats", match: "exact" },
   { href: "/lab/exercises", label: "Exercises" },
   { href: "/lab/sets", label: "Sets" },
+  { href: "/lab/ml-tokens", label: "ML access", adminOnly: true },
 ];
 
 const coachSubNav: NavItem[] = [
@@ -98,13 +101,14 @@ function NavLinks({
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStaff = useIsStaff();
+  const isAdmin = useIsAdmin();
   const nav = isStaff ? [...topNav, { href: "/coach", label: "Coach" }] : topNav;
   const user = useUserData();
   const { signOut } = useSignOut();
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const subNav = pathname.startsWith("/catalog")
+  const sectionNav = pathname.startsWith("/catalog")
     ? catalogSubNav
     : pathname.startsWith("/images")
       ? imagesSubNav
@@ -113,6 +117,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         : pathname.startsWith("/coach")
           ? coachSubNav
           : null;
+  const subNav = sectionNav?.filter((item) => isAdmin || !item.adminOnly) ?? null;
 
   return (
     <ToastProvider>
