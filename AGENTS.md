@@ -13,9 +13,11 @@ Read them before committing, opening a PR or touching a release.
 
 ## This repo
 
-There is no `docs/AGENTS.md`; see [`README.md`](README.md) for setup, modules and checks. TwinFIT-support has no release branches, SemVer or changelog fragments: feature branches and PRs into `main`. Local checks: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
+There is no `docs/AGENTS.md`; see [`README.md`](README.md) for setup, modules and checks. Since 1.3.0 TwinFIT-support uses release branches (`release/vX.Y.0` from `main`, first commit the version bump in `package.json`; `feature/` and `fix/` branches come from the open release and go back to it by PR; the release goes to `main` by PR), as in the workspace rules. No changelog fragments yet: PRs edit `## [Unreleased]` in `CHANGELOG.md`. Local checks: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
 
 ## Claude Code
+
+The Claude Code plugin **twinfit-support** (Support work done by an agent, talking to the backend directly) lives in its own repo, [TwinFIT-plugin](https://github.com/TwinFit-fr/TwinFIT-plugin); it does not depend on this app.
 
 The repo ships a TypeScript language server for Claude Code: a plugin in `.claude/skills/typescript-lsp/` that runs `typescript-language-server` from `node_modules` (a devDependency). After `npm ci` and trusting the folder, a session opened at the repo root has the LSP tool (references, go to definition, hover, type errors after edits) with no global install.
 
