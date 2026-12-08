@@ -17,7 +17,7 @@ const PLAN_LABELS: Record<AudiencePlan, string> = { all: "All users", free: "Fre
 const CARDS: { dimension: AudienceDimension; title: string; description: string; exportName: string }[] = [
   { dimension: "age_band", title: "Age", description: "Users per age band, from the date of birth in the profile (unknown when not given)", exportName: "audience-age" },
   { dimension: "gender", title: "Gender", description: "Users per gender as declared in the profile (unknown when empty)", exportName: "audience-gender" },
-  { dimension: "sessions_per_week", title: "Declared sessions per week", description: "How many workouts a week users say they plan (unknown when not answered)", exportName: "audience-sessions-per-week" },
+  { dimension: "sessions_per_week", title: "Declared sessions per week", description: "How many workouts a week users plan, as set in their profile (3 until they change it)", exportName: "audience-sessions-per-week" },
   { dimension: "timezone", title: "Time zone", description: "Users per time zone of the profile: the ten largest, the rest as other", exportName: "audience-time-zone" },
 ];
 
