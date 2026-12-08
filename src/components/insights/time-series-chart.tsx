@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { axisTicks } from "@/lib/insights/axis";
 import { formatPeriodLabel, formatPeriodTick, type Granularity } from "@/lib/insights/dates";
 import { formatCount, formatTick } from "@/lib/insights/format";
 import { CHART_CHROME, CHART_HEIGHT } from "./chart-theme";
@@ -57,7 +58,7 @@ export function TimeSeriesChart<T extends PeriodRow>({
   const lastOfStack = new Map<string, string>();
   for (const s of series) if (s.kind === "bar" && s.stackId) lastOfStack.set(s.stackId, s.id);
   const fewPoints = rows.length <= 2;
-  // Integer ticks on small counts (0, 2, 4…); from 10 up, recharts' rounder steps (0, 50, 100…).
+  // The y-axis ends at the lowest round top above the tallest stack or point (0, 100 … 500 for 423).
   let peak = 0;
   for (const row of rows) {
     const stacks = new Map<string, number>();
@@ -68,7 +69,7 @@ export function TimeSeriesChart<T extends PeriodRow>({
     }
     for (const v of stacks.values()) peak = Math.max(peak, v);
   }
-  const decimals = allowDecimals || peak >= 10;
+  const yTicks = axisTicks(peak, { integers: !allowDecimals });
   const legendHeight = series.length > 1 ? 24 : 0;
 
   return (
@@ -104,8 +105,10 @@ export function TimeSeriesChart<T extends PeriodRow>({
             tickLine={false}
             axisLine={false}
             width={48}
-            allowDecimals={decimals}
-            niceTicks="snap125"
+            allowDecimals={allowDecimals}
+            ticks={yTicks}
+            domain={[0, yTicks[yTicks.length - 1]]}
+            interval={0}
           />
           <Tooltip
             cursor={hasBars ? { fill: CHART_CHROME.cursor } : { stroke: CHART_CHROME.axis, strokeWidth: 1 }}
