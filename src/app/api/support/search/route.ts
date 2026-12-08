@@ -7,7 +7,7 @@ export async function GET(request: Request) {
     const token = await requireStaffToken(request);
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim();
-    if (!q || q.length < 4) {
+    if (!q || q.length < 1) {
       return NextResponse.json({ results: [] });
     }
     const results = await searchUsers(token, q, 10);
