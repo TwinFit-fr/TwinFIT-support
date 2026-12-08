@@ -183,6 +183,19 @@ export const conversionParamsSchema = z
     path: ["to"],
   });
 
+/** Plan filter of the Audience section (URL `plan`); `all` sends no tier to the backend. */
+export const AUDIENCE_PLANS = ["all", "free", "premium"] as const;
+export type AudiencePlan = (typeof AUDIENCE_PLANS)[number];
+
+export const audienceParamsSchema = z.object({ plan: z.enum(AUDIENCE_PLANS).default("all") });
+
+/** Reads `plan` from a query string; anything missing or unknown is `all`. */
+export function parseAudiencePlan(params: URLSearchParams): AudiencePlan {
+  const plan = params.get("plan");
+  return (AUDIENCE_PLANS as readonly (string | null)[]).includes(plan) ? (plan as AudiencePlan) : "all";
+}
+
+export type AudienceParams = z.infer<typeof audienceParamsSchema>;
 export type KpisParams = z.infer<typeof kpisParamsSchema>;
 export type SeriesParams = z.infer<typeof seriesParamsSchema>;
 export type ConversionParams = z.infer<typeof conversionParamsSchema>;

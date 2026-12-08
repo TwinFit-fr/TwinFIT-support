@@ -1,7 +1,7 @@
 import { gql } from "@/lib/gql";
 import { staffGql } from "@/lib/staff-gql";
-import type { ConversionParams, KpisParams, RetentionParams, SeriesParams } from "./params";
-import type { StatsConversionRow, StatsKpis, StatsPlanRow, StatsRetentionRow, StatsSeriesRow } from "./types";
+import type { AudienceParams, ConversionParams, KpisParams, RetentionParams, SeriesParams } from "./params";
+import type { StatsAudienceRow, StatsConversionRow, StatsKpis, StatsPlanRow, StatsRetentionRow, StatsSeriesRow } from "./types";
 
 /**
  * Server-side reads of the backend's staff stats functions (documented in TwinFIT-backend's
@@ -104,4 +104,19 @@ export async function fetchStatsConversion(token: string, params: ConversionPara
     { from: params.from, to: params.to, tz: params.tz },
   );
   return data.support_stats_conversion ?? [];
+}
+
+export async function fetchStatsAudience(token: string, params: AudienceParams): Promise<StatsAudienceRow[]> {
+  const data = await staffGql<{ support_stats_audience: StatsAudienceRow[] }>(
+    token,
+    gql`query SupportInsightsAudience($tier: String) {
+      support_stats_audience(args: { p_tier: $tier }) {
+        dimension
+        key
+        users
+      }
+    }`,
+    { tier: params.plan === "all" ? null : params.plan },
+  );
+  return data.support_stats_audience ?? [];
 }
