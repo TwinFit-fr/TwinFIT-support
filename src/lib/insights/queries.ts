@@ -1,7 +1,7 @@
 import { gql } from "@/lib/gql";
 import { staffGql } from "@/lib/staff-gql";
-import type { KpisParams, RetentionParams, SeriesParams } from "./params";
-import type { StatsKpis, StatsRetentionRow, StatsSeriesRow } from "./types";
+import type { ConversionParams, KpisParams, RetentionParams, SeriesParams } from "./params";
+import type { StatsConversionRow, StatsKpis, StatsPlanRow, StatsRetentionRow, StatsSeriesRow } from "./types";
 
 /**
  * Server-side reads of the backend's staff stats functions (documented in TwinFIT-backend's
@@ -71,4 +71,37 @@ export async function fetchStatsRetention(token: string, params: RetentionParams
     { weeks: params.weeks, horizon: params.horizon, tz: params.tz },
   );
   return data.support_stats_retention ?? [];
+}
+
+export async function fetchStatsPlans(token: string): Promise<StatsPlanRow[]> {
+  const data = await staffGql<{ support_stats_plans: StatsPlanRow[] }>(
+    token,
+    gql`query SupportInsightsPlans {
+      support_stats_plans {
+        dimension
+        key
+        users
+      }
+    }`,
+  );
+  return data.support_stats_plans ?? [];
+}
+
+export async function fetchStatsConversion(token: string, params: ConversionParams): Promise<StatsConversionRow[]> {
+  const data = await staffGql<{ support_stats_conversion: StatsConversionRow[] }>(
+    token,
+    gql`query SupportInsightsConversion($from: date!, $to: date!, $tz: String!) {
+      support_stats_conversion(
+        args: { p_from: $from, p_to: $to, p_tz: $tz }
+        order_by: { cohort_month: asc }
+      ) {
+        cohort_month
+        signups
+        premium_now
+        ever_premium
+      }
+    }`,
+    { from: params.from, to: params.to, tz: params.tz },
+  );
+  return data.support_stats_conversion ?? [];
 }
