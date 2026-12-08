@@ -1,0 +1,37 @@
+/**
+ * Rows of the backend's staff stats functions (TwinFIT-backend, ticket CU-123m57f8yeg). Counts are
+ * integers, never null. Each function has one API route under /api/insights/ that returns
+ * `{ rows }` (or `{ kpis }` for the one-row function).
+ */
+
+/** `support_stats_kpis(p_tz)`: one row, "now" in the given zone. */
+export type StatsKpis = {
+  total_users: number;
+  verified_users: number;
+  disabled_users: number;
+  new_users_7d: number;
+  new_users_30d: number;
+  active_users_1d: number;
+  active_users_7d: number;
+  active_users_30d: number;
+  /** Effective tier premium now. */
+  premium_users: number;
+  as_of: string;
+};
+
+/** `support_stats_series(p_from, p_to, p_tz, p_granularity)`: one row per period, empty ones included. */
+export type StatsSeriesRow = {
+  period_start: string;
+  signups: number;
+  signups_verified: number;
+  /** Accounts created before the period's end. */
+  cumulative_users: number;
+  /** Distinct users who started at least one session in the period. */
+  active_users: number;
+  sessions: number;
+  sets: number;
+  new_premium: number;
+};
+
+export type KpisResponse = { kpis: StatsKpis | null };
+export type SeriesResponse = { rows: StatsSeriesRow[] };

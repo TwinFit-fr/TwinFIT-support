@@ -419,6 +419,14 @@
       "query": "mutation SupportImagesUpsertExercisePoses($objects: [images_exercise_poses_insert_input!]!) {\n      insert_images_exercise_poses(\n        objects: $objects\n        on_conflict: {\n          constraint: exercise_poses_pkey\n          update_columns: [pose, status, model, updated_at, updated_by]\n        }\n      ) { affected_rows }\n    }"
     },
     {
+      "name": "SupportInsightsKpis",
+      "query": "query SupportInsightsKpis($tz: String!) {\n      support_stats_kpis(args: { p_tz: $tz }) {\n        total_users\n        verified_users\n        disabled_users\n        new_users_7d\n        new_users_30d\n        active_users_1d\n        active_users_7d\n        active_users_30d\n        premium_users\n        as_of\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsSeries",
+      "query": "query SupportInsightsSeries($from: date!, $to: date!, $tz: String!, $granularity: String!) {\n      support_stats_series(\n        args: { p_from: $from, p_to: $to, p_tz: $tz, p_granularity: $granularity }\n        order_by: { period_start: asc }\n      ) {\n        period_start\n        signups\n        signups_verified\n        cumulative_users\n        active_users\n        sessions\n        sets\n        new_premium\n      }\n    }"
+    },
+    {
       "name": "SupportLabFindSensorFile",
       "query": "query SupportLabFindSensorFile($name: String!) {\n      files(\n        where: {\n          _and: [\n            { bucketId: { _eq: \"lab-sensor-samples\" } }\n            { name: { _eq: $name } }\n          ]\n        }\n        limit: 1\n      ) {\n        id\n        name\n        mimeType\n      }\n    }"
     },
