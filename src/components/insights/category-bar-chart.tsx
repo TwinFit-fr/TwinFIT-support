@@ -5,6 +5,11 @@ import { axisTicks } from "@/lib/insights/axis";
 import { formatCount, formatPercent, formatTick } from "@/lib/insights/format";
 import { CHART_CHROME, CHART_HEIGHT, SERIES_COLORS } from "./chart-theme";
 
+/** Height of one bar's row: two lines of an 11 px label fit, so many bars never squeeze. */
+const ROW_HEIGHT = 30;
+/** Top margin and x-axis under the bars. */
+const AXIS_SPACE = 40;
+
 export type CategoryItem = {
   key: string;
   label: string;
@@ -16,7 +21,7 @@ export type CategoryItem = {
 /**
  * Horizontal bars, one per category of a single measure (one color: the bars differ by position
  * and label, not by hue). Categories are drawn in the order given; fold the tail into "Other"
- * before (at most 8). Hover shows the count and share; the value is also written at the bar's end.
+ * before (at most 8, 11 for time zones). The chart grows with the number of bars. Hover shows the count and share; the value is also written at the bar's end.
  */
 export function CategoryBarChart({
   items,
@@ -32,8 +37,10 @@ export function CategoryBarChart({
 }) {
   const data = items.map((i) => ({ ...i, text: i.share == null ? format(i.value) : `${format(i.value)} · ${formatPercent(i.share, 0)}` }));
   const xTicks = axisTicks(Math.max(0, ...items.map((i) => i.value)));
+  // The usual chart height, taller when the bars need it (11 time zone buckets, 8+ Play states).
+  const height = Math.max(CHART_HEIGHT, items.length * ROW_HEIGHT + AXIS_SPACE);
   return (
-    <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+    <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 88, bottom: 0, left: 0 }} barCategoryGap="20%">
         <CartesianGrid horizontal={false} stroke={CHART_CHROME.grid} />
         <XAxis
