@@ -22,6 +22,7 @@ export function middleware(request: NextRequest) {
     dev: process.env.NODE_ENV === "development",
     nhostSubdomain: process.env.NEXT_PUBLIC_NHOST_SUBDOMAIN,
     nhostRegion: process.env.NEXT_PUBLIC_NHOST_REGION,
+    nhostPort: process.env.NEXT_PUBLIC_NHOST_PORT,
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", csp);

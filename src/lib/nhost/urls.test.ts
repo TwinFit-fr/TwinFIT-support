@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { nhostUrl, optionalNhostUrl } from "./urls.ts";
+import { nhostOrigin, nhostPortSuffix, nhostUrl, optionalNhostUrl } from "./urls.ts";
 
 const saved = {
   subdomain: process.env.NEXT_PUBLIC_NHOST_SUBDOMAIN,
@@ -34,6 +34,32 @@ describe("nhostUrl", () => {
       setEnv(subdomain, region);
       assert.throws(() => nhostUrl("functions"), /NEXT_PUBLIC_NHOST_SUBDOMAIN and NEXT_PUBLIC_NHOST_REGION/);
       assert.equal(optionalNhostUrl("storage"), null);
+    }
+  });
+});
+
+describe("NEXT_PUBLIC_NHOST_PORT", () => {
+  const savedPort = process.env.NEXT_PUBLIC_NHOST_PORT;
+  afterEach(() => {
+    setEnv(saved.subdomain, saved.region);
+    if (savedPort === undefined) delete process.env.NEXT_PUBLIC_NHOST_PORT;
+    else process.env.NEXT_PUBLIC_NHOST_PORT = savedPort;
+  });
+
+  it("adds the port of a local stack slot", () => {
+    setEnv("local", "local");
+    process.env.NEXT_PUBLIC_NHOST_PORT = "8443";
+    assert.equal(nhostUrl("graphql"), "https://local.graphql.local.nhost.run:8443/v1");
+    assert.equal(nhostOrigin("local", "local", "auth", "9443"), "https://local.auth.local.nhost.run:9443");
+  });
+
+  it("adds nothing when unset, empty or not a port", () => {
+    setEnv("abcd", "eu-central-1");
+    for (const port of [undefined, "", " ", "84a3", "8443/evil", "123456"]) {
+      if (port === undefined) delete process.env.NEXT_PUBLIC_NHOST_PORT;
+      else process.env.NEXT_PUBLIC_NHOST_PORT = port;
+      assert.equal(nhostUrl("auth"), "https://abcd.auth.eu-central-1.nhost.run/v1");
+      assert.equal(nhostPortSuffix(port), "");
     }
   });
 });
