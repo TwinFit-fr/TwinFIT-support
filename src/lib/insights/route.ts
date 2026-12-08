@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { requireStaffToken } from "@/lib/api-auth";
+import { statsFailure } from "./errors";
 import { parseQuery } from "./params";
 
 /**
  * The pattern of every /api/insights/ route: one GET per stats function, staff or admin only
  * (verified JWT), query parameters validated with `schema` (400 with the first error), then
  * `load` reads the function through `staffGql` with the caller's token. Responses are never cached.
+ * A refusal of the function itself (`support_stats: …`, bad arguments) is a 400 with its reason.
  */
 export function insightsGet<P, R>(
   schema: z.ZodType<P>,
@@ -22,8 +24,8 @@ export function insightsGet<P, R>(
       return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (error instanceof Response) return error;
-      const message = error instanceof Error ? error.message : failure;
-      return NextResponse.json({ error: message }, { status: 500 });
+      const { status, error: message } = statsFailure(error instanceof Error ? error.message : failure);
+      return NextResponse.json({ error: message }, { status });
     }
   };
 }
