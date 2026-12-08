@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+- **Needs the backend stats functions of CU-123m57f8yeg** (`support_stats_kpis`, `support_stats_series`; deploy after the backend that lists the new documents in its allow-list): Insights (`/insights`, staff and admin), Growth section. KPI row (total users with verified / disabled, new users in range vs the previous range of the same length, active users in the last 7 and 30 days with DAU/MAU today); charts of new users per period (verified / not verified), total users, active users (DAU, or WAU / MAU with the mean of daily active users), DAU/MAU per month, sessions, sets and sessions per active user. Shared controls kept in the URL: range (30 days, 90 days, 12 months, custom up to 731 days), granularity (day, week, month; ranges are widened to whole periods, the current one cut at today) and time zone (Europe/Paris by default). Each chart has a total, a tooltip per period, a table view and a CSV export. The home page has a Users card (total users, new in the last 7 days) linking to Insights.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
