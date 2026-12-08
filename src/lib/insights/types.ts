@@ -64,3 +64,8 @@ export type StatsConversionRow = {
 
 export type PlansResponse = { rows: StatsPlanRow[] };
 export type ConversionResponse = { rows: StatsConversionRow[] };
+
+/** `support_stats_audience(p_tier)`: users per bucket of one dimension; buckets under 5 users are merged into `other`. */
+export type AudienceDimension = "gender" | "age_band" | "sessions_per_week" | "timezone";
+export type StatsAudienceRow = { dimension: string; key: string; users: number };
+export type AudienceResponse = { rows: StatsAudienceRow[] };

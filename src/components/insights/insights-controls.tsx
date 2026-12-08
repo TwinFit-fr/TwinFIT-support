@@ -20,7 +20,7 @@ const TIME_ZONES = [
 
 const GRANULARITY_LABELS: Record<Granularity, string> = { day: "Day", week: "Week", month: "Month" };
 
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   label,
   options,
   value,
