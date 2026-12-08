@@ -1,9 +1,16 @@
 import { gql } from "@/lib/gql";
 import { staffGql } from "@/lib/staff-gql";
+import {
+  buildUserListOrderBy,
+  buildUserListWhere,
+  clampPage,
+  type UserListParams,
+} from "./user-list";
 import type {
   SupportManualGrant,
   SupportSubscriptionTier,
   SupportUserCoachQuota,
+  SupportUserListPage,
   SupportUserLookup,
   SupportUserSearchHit,
   SupportUserSection,
@@ -56,7 +63,7 @@ export async function searchUsers(
   limit = 10,
 ): Promise<SupportUserSearchHit[]> {
   const trimmed = query.trim();
-  if (trimmed.length < 4) return [];
+  if (trimmed.length < 1) return [];
 
   if (UUID_RE.test(trimmed)) {
     const result = await lookupUserById(accessToken, trimmed);
@@ -646,4 +653,97 @@ export async function fetchUserSection(
       throw new Error(`Unknown section: ${_exhaustive}`);
     }
   }
+}
+
+/**
+ * One page of the user list plus the total of the same filter. The list reads `profiles`
+ * (every account has one) with its `user`; the total needs the staff aggregation on
+ * `profiles` (backend ticket CU-123m57f8yeg).
+ */
+export async function listUsers(
+  accessToken: string,
+  params: UserListParams,
+): Promise<SupportUserListPage & { page: number }> {
+  const where = buildUserListWhere(params);
+  const orderBy = buildUserListOrderBy(params);
+  const run = (page: number) =>
+    staffGql<{
+      profiles: Array<{
+        id: string;
+        username: string | null;
+        display_name: string | null;
+        effective_subscription_tier: string;
+        user: {
+          id: string;
+          email: string;
+          emailVerified: boolean;
+          disabled: boolean;
+          defaultRole: string | null;
+          createdAt: string;
+          lastSeen: string | null;
+          roles: Array<{ role: string }>;
+        } | null;
+      }>;
+      profiles_aggregate: { aggregate: { count: number } | null };
+    }>(
+      accessToken,
+      gql`query SupportUserList(
+        $where: profiles_bool_exp!
+        $orderBy: [profiles_order_by!]!
+        $limit: Int!
+        $offset: Int!
+      ) {
+        profiles(where: $where, order_by: $orderBy, limit: $limit, offset: $offset) {
+          id
+          username
+          display_name
+          effective_subscription_tier
+          user {
+            id
+            email
+            emailVerified
+            disabled
+            defaultRole
+            createdAt
+            lastSeen
+            roles { role }
+          }
+        }
+        profiles_aggregate(where: $where) {
+          aggregate { count }
+        }
+      }`,
+      { where, orderBy, limit: params.size, offset: (page - 1) * params.size },
+    );
+
+  let page = params.page;
+  let data = await run(page);
+  const total = data.profiles_aggregate.aggregate?.count ?? 0;
+  const clamped = clampPage(page, total, params.size);
+  if (clamped !== page) {
+    // A link past the last page: show the last one.
+    page = clamped;
+    data = await run(page);
+  }
+
+  const rows = data.profiles.flatMap((profile) =>
+    profile.user
+      ? [
+          {
+            id: profile.user.id,
+            email: profile.user.email,
+            emailVerified: profile.user.emailVerified,
+            disabled: profile.user.disabled,
+            defaultRole: profile.user.defaultRole,
+            roles: profile.user.roles,
+            createdAt: profile.user.createdAt,
+            lastSeen: profile.user.lastSeen,
+            username: profile.username,
+            display_name: profile.display_name,
+            effective_subscription_tier: profile.effective_subscription_tier,
+          },
+        ]
+      : [],
+  );
+  return { rows, total, page };
 }

@@ -14,6 +14,25 @@ export type SupportUserSearchHit = {
   effective_subscription_tier: string;
 };
 
+export type SupportUserListRow = {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  disabled: boolean;
+  defaultRole: string | null;
+  roles: SupportUserRole[];
+  createdAt: string;
+  lastSeen: string | null;
+  username: string | null;
+  display_name: string | null;
+  effective_subscription_tier: string;
+};
+
+export type SupportUserListPage = {
+  rows: SupportUserListRow[];
+  total: number;
+};
+
 export type SupportSubscriptionTier = {
   code: string;
   display_name: string;
