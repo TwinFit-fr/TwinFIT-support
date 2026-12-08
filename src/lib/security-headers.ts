@@ -4,10 +4,15 @@
  * the request so Next.js stamps it on its own scripts. Pure functions: unit-tested in Node.
  */
 
-/** Origins of the project's Nhost services (`https://{subdomain}.{service}.{region}.nhost.run`). */
-export function nhostOrigins(subdomain: string | undefined, region: string | undefined) {
+import { nhostOrigin } from "./nhost/urls.ts";
+
+/**
+ * Origins of the project's Nhost services (`https://{subdomain}.{service}.{region}.nhost.run`, with
+ * `:{port}` for a local stack on another port, see `nhostPortSuffix`).
+ */
+export function nhostOrigins(subdomain: string | undefined, region: string | undefined, port?: string) {
   if (!subdomain || !region) return { storage: [] as string[], all: [] as string[] };
-  const origin = (service: string) => `https://${subdomain}.${service}.${region}.nhost.run`;
+  const origin = (service: string) => nhostOrigin(subdomain, region, service, port);
   const storage = origin("storage");
   return { storage: [storage], all: [origin("auth"), origin("graphql"), storage, origin("functions")] };
 }
@@ -18,6 +23,8 @@ export type PageCspOptions = {
   dev: boolean;
   nhostSubdomain?: string;
   nhostRegion?: string;
+  /** `NEXT_PUBLIC_NHOST_PORT`: local stacks off 443 only. */
+  nhostPort?: string;
 };
 
 /**
@@ -26,7 +33,7 @@ export type PageCspOptions = {
  * no plugins, no framing, no foreign forms or `<base>`.
  */
 export function pageContentSecurityPolicy(options: PageCspOptions): string {
-  const nhost = nhostOrigins(options.nhostSubdomain, options.nhostRegion);
+  const nhost = nhostOrigins(options.nhostSubdomain, options.nhostRegion, options.nhostPort);
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": [
