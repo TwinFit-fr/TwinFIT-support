@@ -173,8 +173,19 @@ export const seriesParamsSchema = z
     path: ["to"],
   });
 
+export const plansParamsSchema = z.object({});
+
+export const conversionParamsSchema = z
+  .object({ from: isoDate, to: isoDate, tz: timeZone })
+  .refine((p) => p.from <= p.to, { message: "from must not be after to", path: ["from"] })
+  .refine((p) => daysBetween(p.from, p.to) + 1 <= MAX_RANGE_DAYS, {
+    message: `The range is limited to ${MAX_RANGE_DAYS} days`,
+    path: ["to"],
+  });
+
 export type KpisParams = z.infer<typeof kpisParamsSchema>;
 export type SeriesParams = z.infer<typeof seriesParamsSchema>;
+export type ConversionParams = z.infer<typeof conversionParamsSchema>;
 
 /**
  * Validates a query string against `schema` (each key read once; empty values count as missing).
@@ -253,4 +264,9 @@ export function retentionQuery(params: { weeks: number; horizon: number; tz: str
     horizon: String(params.horizon),
     tz: params.tz,
   }).toString();
+}
+
+/** The query string of a conversion request. */
+export function conversionQuery(range: { from: string; to: string; tz: string }): string {
+  return new URLSearchParams({ from: range.from, to: range.to, tz: range.tz }).toString();
 }

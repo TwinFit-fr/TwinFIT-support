@@ -419,8 +419,16 @@
       "query": "mutation SupportImagesUpsertExercisePoses($objects: [images_exercise_poses_insert_input!]!) {\n      insert_images_exercise_poses(\n        objects: $objects\n        on_conflict: {\n          constraint: exercise_poses_pkey\n          update_columns: [pose, status, model, updated_at, updated_by]\n        }\n      ) { affected_rows }\n    }"
     },
     {
+      "name": "SupportInsightsConversion",
+      "query": "query SupportInsightsConversion($from: date!, $to: date!, $tz: String!) {\n      support_stats_conversion(\n        args: { p_from: $from, p_to: $to, p_tz: $tz }\n        order_by: { cohort_month: asc }\n      ) {\n        cohort_month\n        signups\n        premium_now\n        ever_premium\n      }\n    }"
+    },
+    {
       "name": "SupportInsightsKpis",
       "query": "query SupportInsightsKpis($tz: String!) {\n      support_stats_kpis(args: { p_tz: $tz }) {\n        total_users\n        verified_users\n        disabled_users\n        new_users_7d\n        new_users_30d\n        active_users_1d\n        active_users_7d\n        active_users_30d\n        premium_users\n        as_of\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsPlans",
+      "query": "query SupportInsightsPlans {\n      support_stats_plans {\n        dimension\n        key\n        users\n      }\n    }"
     },
     {
       "name": "SupportInsightsRetention",

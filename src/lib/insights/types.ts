@@ -49,3 +49,18 @@ export type StatsRetentionRow = {
 };
 
 export type RetentionResponse = { rows: StatsRetentionRow[] };
+
+/** `support_stats_plans()`: users per bucket of a plan dimension (`tier`, `entitlement_source`, `play_state`, `play_auto_renewing`, `play_base_plan`). */
+export type StatsPlanRow = { dimension: string; key: string; users: number };
+
+/** `support_stats_conversion(p_from, p_to, p_tz)`: one row per sign-up month. */
+export type StatsConversionRow = {
+  cohort_month: string;
+  signups: number;
+  premium_now: number;
+  /** Any premium entitlement or Play subscription, ever (equals `premium_now` when the backend cannot derive it). */
+  ever_premium: number;
+};
+
+export type PlansResponse = { rows: StatsPlanRow[] };
+export type ConversionResponse = { rows: StatsConversionRow[] };

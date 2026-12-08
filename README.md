@@ -9,7 +9,7 @@ Stack: **Next.js (App Router) + React + TypeScript + Nhost Auth**.
 | Module | Routes | Capabilities |
 |--------|--------|--------------|
 | **Support** | `/support`, `/support/[userId]` | Lookup by email, @username, or UUID; view plan (Google Play / Support grant) & activity; verify email, grant or revoke Premium; grant or revoke the `lab` and `staff` roles, disable account (admin only) |
-| **Insights** | `/insights` | Staff and admin: Growth (sign-ups verified / not verified, total users, DAU / WAU / MAU and DAU/MAU, sessions, sets, sessions per active user) and KPIs, from the backend's aggregated stats functions (`support_stats_*`); shared range / granularity / time zone controls in the URL, CSV export and table view per chart |
+| **Insights** | `/insights` | Staff and admin: Growth (sign-ups verified / not verified, total users, DAU / WAU / MAU and DAU/MAU, sessions, sets, sessions per active user), Plans (users per plan, entitlement sources, Google Play subscription state / auto-renew / base plan, new premium, conversion by sign-up month) and KPIs, from the backend's aggregated stats functions (`support_stats_*`); shared range / granularity / time zone controls in the URL, CSV export and table view per chart |
 | **Catalog** | `/catalog`, `/catalog/compose`, `/catalog/taxonomy` | Browse, create, edit system exercises; manage taxonomy lookups; deactivate exercises (admin only) |
 | **Lab → ML access** | `/lab/ml-tokens` | Admin only: create (expiry + note; the token is shown once), list and revoke the personal access tokens of the read-only ML service account (`ml_reader`) |
 
