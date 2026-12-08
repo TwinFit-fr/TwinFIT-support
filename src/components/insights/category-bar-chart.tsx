@@ -1,6 +1,7 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { axisTicks } from "@/lib/insights/axis";
 import { formatCount, formatPercent, formatTick } from "@/lib/insights/format";
 import { CHART_CHROME, CHART_HEIGHT, SERIES_COLORS } from "./chart-theme";
 
@@ -30,6 +31,7 @@ export function CategoryBarChart({
   format?: (value: number) => string;
 }) {
   const data = items.map((i) => ({ ...i, text: i.share == null ? format(i.value) : `${format(i.value)} · ${formatPercent(i.share, 0)}` }));
+  const xTicks = axisTicks(Math.max(0, ...items.map((i) => i.value)));
   return (
     <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 88, bottom: 0, left: 0 }} barCategoryGap="20%">
@@ -41,7 +43,9 @@ export function CategoryBarChart({
           tick={{ fill: CHART_CHROME.tick, fontSize: 11 }}
           tickLine={false}
           axisLine={{ stroke: CHART_CHROME.axis }}
-          niceTicks="snap125"
+          ticks={xTicks}
+          domain={[0, xTicks[xTicks.length - 1]]}
+          interval={0}
         />
         <YAxis
           type="category"

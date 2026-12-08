@@ -7,6 +7,8 @@ import { monthAlignedRange } from "@/lib/insights/params";
 import {
   bucketsOf,
   conversionPoints,
+  NO_ENTITLEMENT,
+  PLAY_ACTIVE,
   overallConversion,
   totalOf,
   type Bucket,
@@ -74,7 +76,11 @@ export function PlansSection() {
     const by = (d: PlanDimension) => bucketsOf(rows, d);
     return {
       tier: by("tier"),
-      source: by("entitlement_source"),
+      // Users without a live entitlement are the free bar of "Users per plan"; they would dwarf the sources here.
+      source: bucketsOf(
+        rows.filter((r) => !(r.dimension === "entitlement_source" && r.key === NO_ENTITLEMENT)),
+        "entitlement_source",
+      ),
       playState: by("play_state"),
       renew: by("play_auto_renewing"),
       basePlan: by("play_base_plan"),
@@ -94,7 +100,7 @@ export function PlansSection() {
   const premiumNow = buckets.tier.find((b) => b.key === "premium");
   const premiumCount = premiumNow?.users ?? k?.premium_users ?? 0;
   const playTotal = totalOf(buckets.playState);
-  const playActive = buckets.playState.find((b) => b.key === "active")?.users ?? 0;
+  const playActive = buckets.playState.find((b) => b.key === PLAY_ACTIVE)?.users ?? 0;
   const newPremium = sumOf(rows, (r) => r.new_premium);
   const overall = overallConversion(points);
   const exportRange = { from: range.from, to: range.to, granularity: g };
@@ -155,7 +161,7 @@ export function PlansSection() {
 
         <ChartCard
           title="Entitlements per source"
-          description="Users by where their active entitlement comes from (Google Play, Support grant, other)"
+          description="Users whose plan comes from a live entitlement, by its source (Google Play or a Support grant)"
           total={{ value: formatCount(totalOf(buckets.source)), label: "users with an entitlement" }}
           rows={buckets.source}
           columns={bucketColumns}
@@ -172,7 +178,7 @@ export function PlansSection() {
       <div className="grid gap-4 lg:grid-cols-3">
         <ChartCard
           title="Subscription state"
-          description="Active, canceled but not expired, on hold, expired, revoked"
+          description="Play state of each user's latest subscription: active, grace period, canceled but not expired, on hold, expired…"
           total={{ value: formatCount(playTotal), label: "subscriptions" }}
           rows={buckets.playState}
           columns={bucketColumns}
