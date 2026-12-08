@@ -56,3 +56,34 @@ describe("conversion", () => {
     assert.deepEqual(all, { signups: 20, premium_now: 2, ever_premium: 3, rate_now: 0.1, rate_ever: 0.15 });
   });
 });
+
+describe("backend keys", () => {
+  it("labels and orders the entitlement sources", () => {
+    const rows = [p("entitlement_source", "none", 300), p("entitlement_source", "manual", 4), p("entitlement_source", "google_play", 6)];
+    assert.deepEqual(bucketsOf(rows, "entitlement_source").map((b) => b.label), ["Google Play", "Support grant", "No entitlement"]);
+  });
+
+  it("labels the raw Play states, premium states first", () => {
+    const rows = [
+      p("play_state", "SUBSCRIPTION_STATE_EXPIRED", 9),
+      p("play_state", "SUBSCRIPTION_STATE_ACTIVE", 5),
+      p("play_state", "SUBSCRIPTION_STATE_ON_HOLD", 2),
+      p("play_state", "SUBSCRIPTION_STATE_CANCELED", 3),
+      p("play_state", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", 1),
+      p("play_state", "SUBSCRIPTION_STATE_SOMETHING_NEW", 1),
+    ];
+    assert.deepEqual(bucketsOf(rows, "play_state").map((b) => b.label), [
+      "Active",
+      "Grace period",
+      "Canceled, not yet expired",
+      "On hold",
+      "Expired",
+      "Something new",
+    ]);
+  });
+
+  it("labels the base plans monthly, yearly, unknown", () => {
+    const rows = [p("play_base_plan", "unknown", 1), p("play_base_plan", "yearly", 2), p("play_base_plan", "monthly", 3)];
+    assert.deepEqual(bucketsOf(rows, "play_base_plan").map((b) => b.label), ["Monthly", "Yearly", "Unknown"]);
+  });
+});

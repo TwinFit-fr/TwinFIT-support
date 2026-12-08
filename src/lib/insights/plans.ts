@@ -9,35 +9,54 @@ export const MAX_BUCKETS = 8;
 
 export type Bucket = { key: string; label: string; users: number; share: number | null };
 
+/** Play `subscriptionState` values, as the backend stores and returns them. */
+export const PLAY_ACTIVE = "SUBSCRIPTION_STATE_ACTIVE";
+
+/** Effective source of users without a live entitlement (free). */
+export const NO_ENTITLEMENT = "none";
+
 const LABELS: Record<PlanDimension, Record<string, string>> = {
   tier: { premium: "Premium", free: "Free" },
-  entitlement_source: { google_play: "Google Play", support: "Support grant", support_grant: "Support grant", other: "Other" },
+  entitlement_source: { google_play: "Google Play", manual: "Support grant", none: "No entitlement" },
   play_state: {
-    active: "Active",
-    canceled: "Canceled, not yet expired",
-    cancelled: "Canceled, not yet expired",
-    on_hold: "On hold",
-    in_grace_period: "Grace period",
-    paused: "Paused",
-    expired: "Expired",
-    revoked: "Revoked",
-    pending: "Pending",
+    SUBSCRIPTION_STATE_ACTIVE: "Active",
+    SUBSCRIPTION_STATE_IN_GRACE_PERIOD: "Grace period",
+    SUBSCRIPTION_STATE_ON_HOLD: "On hold",
+    SUBSCRIPTION_STATE_PAUSED: "Paused",
+    SUBSCRIPTION_STATE_CANCELED: "Canceled, not yet expired",
+    SUBSCRIPTION_STATE_EXPIRED: "Expired",
+    SUBSCRIPTION_STATE_PENDING: "Pending payment",
+    SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED: "Pending purchase canceled",
+    SUBSCRIPTION_STATE_UNSPECIFIED: "Unspecified",
   },
   play_auto_renewing: { true: "Auto-renew on", false: "Auto-renew off" },
-  play_base_plan: { monthly: "Monthly", yearly: "Yearly" },
+  // The Play product `premium` has the base plans `monthly` and `yearly` (backend API_FUNCTIONS_CONTRACT).
+  play_base_plan: { monthly: "Monthly", yearly: "Yearly", unknown: "Unknown" },
 };
 
 /** Fixed order of the buckets that have one; the others follow by size. */
 const ORDER: Partial<Record<PlanDimension, string[]>> = {
   tier: ["premium", "free"],
+  entitlement_source: ["google_play", "manual", "none"],
   play_auto_renewing: ["true", "false"],
-  play_base_plan: ["monthly", "yearly"],
-  play_state: ["active", "canceled", "cancelled", "in_grace_period", "on_hold", "paused", "expired", "revoked"],
+  play_base_plan: ["monthly", "yearly", "unknown"],
+  // Premium now first (active, grace, canceled until expiry), then no access yet or any more.
+  play_state: [
+    "SUBSCRIPTION_STATE_ACTIVE",
+    "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+    "SUBSCRIPTION_STATE_CANCELED",
+    "SUBSCRIPTION_STATE_ON_HOLD",
+    "SUBSCRIPTION_STATE_PAUSED",
+    "SUBSCRIPTION_STATE_PENDING",
+    "SUBSCRIPTION_STATE_EXPIRED",
+    "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED",
+    "SUBSCRIPTION_STATE_UNSPECIFIED",
+  ],
 };
 
-/** `on_hold` → `On hold` for a key the backend adds without a label here. */
+/** `on_hold` → `On hold`, `SUBSCRIPTION_STATE_NEW_ONE` → `New one`, for a key the backend adds without a label here. */
 export function humanize(key: string): string {
-  const text = key.replace(/[_-]+/g, " ").trim();
+  const text = key.replace(/^SUBSCRIPTION_STATE_/, "").toLowerCase().replace(/[_-]+/g, " ").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : key;
 }
 
