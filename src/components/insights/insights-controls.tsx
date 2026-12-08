@@ -59,7 +59,14 @@ function Segmented<T extends string>({
  * The one row of shared controls above an Insights section: range (presets, then custom),
  * granularity, time zone. Everything lives in the URL; every chart below reads the same range.
  */
-export function InsightsControls({ showGranularity = true }: { showGranularity?: boolean }) {
+export function InsightsControls({
+  showGranularity = true,
+  showRange = true,
+}: {
+  showGranularity?: boolean;
+  /** Hide the date range for sections that do not read it (retention uses cohort weeks). */
+  showRange?: boolean;
+}) {
   const { controls, range, today, setControls } = useInsightsControls();
   const [customOpen, setCustomOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(range.from);
@@ -87,14 +94,16 @@ export function InsightsControls({ showGranularity = true }: { showGranularity?:
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <Segmented
-        label="Date range"
-        options={RANGE_PRESETS}
-        value={editing ? "custom" : controls.range}
-        onChange={pickRange}
-      />
+      {showRange && (
+        <Segmented
+          label="Date range"
+          options={RANGE_PRESETS}
+          value={editing ? "custom" : controls.range}
+          onChange={pickRange}
+        />
+      )}
 
-      {customOpen && (
+      {showRange && customOpen && (
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(event) => {
@@ -158,10 +167,12 @@ export function InsightsControls({ showGranularity = true }: { showGranularity?:
         </select>
       </label>
 
+      {showRange && (
       <p className="flex items-center gap-1.5 text-xs text-zinc-500" title={`Ranges are limited to ${MAX_RANGE_DAYS} days and widened to whole periods.`}>
         <CalendarRange className="h-3.5 w-3.5" aria-hidden />
         {formatDate(range.from)} – {formatDate(range.to)}
       </p>
+      )}
     </div>
   );
 }

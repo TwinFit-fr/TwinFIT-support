@@ -35,3 +35,17 @@ export type StatsSeriesRow = {
 
 export type KpisResponse = { kpis: StatsKpis | null };
 export type SeriesResponse = { rows: StatsSeriesRow[] };
+
+/** `support_stats_retention(p_weeks, p_horizon, p_tz)`: one row per sign-up week and offset already reached. */
+export type StatsRetentionRow = {
+  /** Monday of the sign-up week. */
+  cohort_week: string;
+  /** Accounts created in that week (also on offset rows; 0 for an empty cohort). */
+  cohort_size: number;
+  /** Weeks after the sign-up week, 0..horizon. */
+  week_offset: number;
+  /** Of the cohort, users who started a session in week `cohort_week + week_offset`. */
+  active_users: number;
+};
+
+export type RetentionResponse = { rows: StatsRetentionRow[] };

@@ -423,6 +423,10 @@
       "query": "query SupportInsightsKpis($tz: String!) {\n      support_stats_kpis(args: { p_tz: $tz }) {\n        total_users\n        verified_users\n        disabled_users\n        new_users_7d\n        new_users_30d\n        active_users_1d\n        active_users_7d\n        active_users_30d\n        premium_users\n        as_of\n      }\n    }"
     },
     {
+      "name": "SupportInsightsRetention",
+      "query": "query SupportInsightsRetention($weeks: Int!, $horizon: Int!, $tz: String!) {\n      support_stats_retention(\n        args: { p_weeks: $weeks, p_horizon: $horizon, p_tz: $tz }\n        order_by: [{ cohort_week: asc }, { week_offset: asc }]\n      ) {\n        cohort_week\n        cohort_size\n        week_offset\n        active_users\n      }\n    }"
+    },
+    {
       "name": "SupportInsightsSeries",
       "query": "query SupportInsightsSeries($from: date!, $to: date!, $tz: String!, $granularity: String!) {\n      support_stats_series(\n        args: { p_from: $from, p_to: $to, p_tz: $tz, p_granularity: $granularity }\n        order_by: { period_start: asc }\n      ) {\n        period_start\n        signups\n        signups_verified\n        cumulative_users\n        active_users\n        sessions\n        sets\n        new_premium\n      }\n    }"
     },

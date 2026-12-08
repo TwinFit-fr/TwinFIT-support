@@ -7,7 +7,9 @@ import {
   monthAlignedRange,
   parseInsightsControls,
   parseQuery,
+  parseRetentionControls,
   previousRange,
+  retentionParamsSchema,
   resolveRange,
   seriesParamsSchema,
   type InsightsControls,
@@ -123,5 +125,20 @@ describe("API params", () => {
   it("kpis: tz only, first value wins, unknown keys dropped", () => {
     assert.deepEqual(parseQuery(kpisParamsSchema, new URLSearchParams("tz=UTC&tz=Europe/Paris&x=1")), { ok: true, value: { tz: "UTC" } });
     assert.deepEqual(parseQuery(kpisParamsSchema, new URLSearchParams("tz=")), { ok: true, value: { tz: DEFAULT_TZ } });
+  });
+});
+
+describe("retention parameters", () => {
+  it("defaults and parses the URL controls", () => {
+    assert.deepEqual(parseRetentionControls(new URLSearchParams("")), { weeks: 12, horizon: 8 });
+    assert.deepEqual(parseRetentionControls(new URLSearchParams("weeks=52&horizon=26")), { weeks: 52, horizon: 26 });
+    assert.deepEqual(parseRetentionControls(new URLSearchParams("weeks=53&horizon=x")), { weeks: 12, horizon: 8 });
+  });
+  it("validates the API query", () => {
+    const ok = parseQuery(retentionParamsSchema, new URLSearchParams("weeks=20"));
+    assert.deepEqual(ok, { ok: true, value: { weeks: 20, horizon: 8, tz: "Europe/Paris" } });
+    assert.equal(parseQuery(retentionParamsSchema, new URLSearchParams("horizon=27")).ok, false);
+    assert.equal(parseQuery(retentionParamsSchema, new URLSearchParams("weeks=0")).ok, false);
+    assert.equal(parseQuery(retentionParamsSchema, new URLSearchParams("tz=Nope/Zone")).ok, false);
   });
 });
