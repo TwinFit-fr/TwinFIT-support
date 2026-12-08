@@ -5,4 +5,7 @@
  */
 export type InsightsSection = { href: string; label: string };
 
-export const INSIGHTS_SECTIONS: readonly InsightsSection[] = [{ href: "/insights", label: "Growth" }];
+export const INSIGHTS_SECTIONS: readonly InsightsSection[] = [
+  { href: "/insights", label: "Growth" },
+  { href: "/insights/retention", label: "Retention" },
+];

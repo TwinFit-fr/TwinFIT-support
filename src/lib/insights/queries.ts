@@ -1,7 +1,7 @@
 import { gql } from "@/lib/gql";
 import { staffGql } from "@/lib/staff-gql";
-import type { KpisParams, SeriesParams } from "./params";
-import type { StatsKpis, StatsSeriesRow } from "./types";
+import type { KpisParams, RetentionParams, SeriesParams } from "./params";
+import type { StatsKpis, StatsRetentionRow, StatsSeriesRow } from "./types";
 
 /**
  * Server-side reads of the backend's staff stats functions (documented in TwinFIT-backend's
@@ -52,4 +52,23 @@ export async function fetchStatsSeries(token: string, params: SeriesParams): Pro
     { from: params.from, to: params.to, tz: params.tz, granularity: params.granularity },
   );
   return data.support_stats_series ?? [];
+}
+
+export async function fetchStatsRetention(token: string, params: RetentionParams): Promise<StatsRetentionRow[]> {
+  const data = await staffGql<{ support_stats_retention: StatsRetentionRow[] }>(
+    token,
+    gql`query SupportInsightsRetention($weeks: Int!, $horizon: Int!, $tz: String!) {
+      support_stats_retention(
+        args: { p_weeks: $weeks, p_horizon: $horizon, p_tz: $tz }
+        order_by: [{ cohort_week: asc }, { week_offset: asc }]
+      ) {
+        cohort_week
+        cohort_size
+        week_offset
+        active_users
+      }
+    }`,
+    { weeks: params.weeks, horizon: params.horizon, tz: params.tz },
+  );
+  return data.support_stats_retention ?? [];
 }

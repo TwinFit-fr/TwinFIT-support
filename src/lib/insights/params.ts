@@ -205,3 +205,52 @@ export function seriesQuery(range: { from: string; to: string; tz: string; granu
   });
   return params.toString();
 }
+
+// --- Retention (cohort weeks and horizon, kept in the URL next to the shared controls) ---
+
+export const RETENTION_DEFAULT_WEEKS = 12;
+export const RETENTION_MAX_WEEKS = 52;
+export const RETENTION_DEFAULT_HORIZON = 8;
+export const RETENTION_MAX_HORIZON = 26;
+
+export type RetentionControls = { weeks: number; horizon: number };
+
+function boundedInt(raw: string | null, fallback: number, min: number, max: number): number {
+  if (raw === null || !/^\d+$/.test(raw)) return fallback;
+  const n = Number(raw);
+  return n >= min && n <= max ? n : fallback;
+}
+
+/** Reads `weeks` and `horizon` from a query string; missing or out-of-bounds values fall back to the defaults. */
+export function parseRetentionControls(params: URLSearchParams): RetentionControls {
+  return {
+    weeks: boundedInt(params.get("weeks"), RETENTION_DEFAULT_WEEKS, 1, RETENTION_MAX_WEEKS),
+    horizon: boundedInt(params.get("horizon"), RETENTION_DEFAULT_HORIZON, 1, RETENTION_MAX_HORIZON),
+  };
+}
+
+const boundedParam = (fallback: number, max: number) =>
+  z
+    .string()
+    .regex(/^\d+$/, "Expected a whole number")
+    .transform(Number)
+    .refine((n) => n >= 1 && n <= max, `Expected a number from 1 to ${max}`)
+    .optional()
+    .transform((n) => n ?? fallback);
+
+export const retentionParamsSchema = z.object({
+  weeks: boundedParam(RETENTION_DEFAULT_WEEKS, RETENTION_MAX_WEEKS),
+  horizon: boundedParam(RETENTION_DEFAULT_HORIZON, RETENTION_MAX_HORIZON),
+  tz: timeZone,
+});
+
+export type RetentionParams = z.infer<typeof retentionParamsSchema>;
+
+/** The query string of a retention request (the API route's input). */
+export function retentionQuery(params: { weeks: number; horizon: number; tz: string }): string {
+  return new URLSearchParams({
+    weeks: String(params.weeks),
+    horizon: String(params.horizon),
+    tz: params.tz,
+  }).toString();
+}
