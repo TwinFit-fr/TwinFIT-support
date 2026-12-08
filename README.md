@@ -39,6 +39,7 @@ npm run dev
 |----------|-------|-------------|
 | `NEXT_PUBLIC_NHOST_SUBDOMAIN` | Public | Nhost project subdomain |
 | `NEXT_PUBLIC_NHOST_REGION` | Public | Nhost region (e.g. `eu-central-1`) |
+| `NEXT_PUBLIC_NHOST_PORT` | Public, local only | Port of a local Nhost stack that does not listen on 443 (the backend's parallel stack slots: `8443`, `9443`, `10443`), with subdomain and region `local`. Never set in production or for the default local stack |
 | `NHOST_JWT_ISSUER` | Server, optional | When set, API routes also require this exact `iss` (Nhost Auth signs `https://<subdomain>.auth.<region>.nhost.run/v1`). Unset: no issuer check, as in the backend Functions (the project's JWKS already binds the token to the project) |
 | `SUPPORT_BASE_URL` | Server | Origin of this Support deploy (e.g. `https://support.example.com`; https, or http on localhost). A long Images generation run continues in a fresh request on this URL; it is never taken from the request. Without it in production, the run stops after one request and open Images pages restart it. Defaults to `http://localhost:$PORT` in development. |
 

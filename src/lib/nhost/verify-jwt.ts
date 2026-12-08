@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { JWTPayload, JWTVerifyGetKey } from "jose";
 import { HASURA_CLAIMS, rolesFromHasuraClaims } from "./jwt.ts";
+import { nhostOrigin } from "./urls.ts";
 
 /**
  * Server-side verification of Nhost access tokens, as the backend Functions do it
@@ -43,7 +44,7 @@ export function nhostAuthUrl(): string {
       "NEXT_PUBLIC_NHOST_SUBDOMAIN and NEXT_PUBLIC_NHOST_REGION are required to verify tokens",
     );
   }
-  return `https://${subdomain}.auth.${region}.nhost.run/v1`;
+  return `${nhostOrigin(subdomain, region, "auth", process.env.NEXT_PUBLIC_NHOST_PORT)}/v1`;
 }
 
 export function nhostJwksUrl(): URL {
