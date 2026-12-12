@@ -9,6 +9,7 @@ Stack: **Next.js (App Router) + React + TypeScript + Nhost Auth**.
 | Module | Routes | Capabilities |
 |--------|--------|--------------|
 | **Support** | `/support`, `/support/[userId]` | Lookup by email, @username, or UUID; view plan (Google Play / Support grant) & activity; verify email, grant or revoke Premium; grant or revoke the `lab` and `staff` roles, disable account (admin only) |
+| **Insights** | `/insights` | Staff and admin: Growth (sign-ups verified / not verified, total users, DAU / WAU / MAU and DAU/MAU, sessions, sets, sessions per active user), Plans (users per plan, entitlement sources, Google Play subscription state / auto-renew / base plan, new premium, conversion by sign-up month) and KPIs, from the backend's aggregated stats functions (`support_stats_*`); shared range / granularity / time zone controls in the URL, CSV export and table view per chart |
 | **Catalog** | `/catalog`, `/catalog/compose`, `/catalog/taxonomy` | Browse, create, edit system exercises; manage taxonomy lookups; deactivate exercises (admin only) |
 | **Lab → ML access** | `/lab/ml-tokens` | Admin only: create (expiry + note; the token is shown once), list and revoke the personal access tokens of the read-only ML service account (`ml_reader`) |
 
@@ -38,6 +39,7 @@ npm run dev
 |----------|-------|-------------|
 | `NEXT_PUBLIC_NHOST_SUBDOMAIN` | Public | Nhost project subdomain |
 | `NEXT_PUBLIC_NHOST_REGION` | Public | Nhost region (e.g. `eu-central-1`) |
+| `NEXT_PUBLIC_NHOST_PORT` | Public, local only | Port of a local Nhost stack that does not listen on 443 (the backend's parallel stack slots: `8443`, `9443`, `10443`), with subdomain and region `local`. Never set in production or for the default local stack |
 | `NHOST_JWT_ISSUER` | Server, optional | When set, API routes also require this exact `iss` (Nhost Auth signs `https://<subdomain>.auth.<region>.nhost.run/v1`). Unset: no issuer check, as in the backend Functions (the project's JWKS already binds the token to the project) |
 | `SUPPORT_BASE_URL` | Server | Origin of this Support deploy (e.g. `https://support.example.com`; https, or http on localhost). A long Images generation run continues in a fresh request on this URL; it is never taken from the request. Without it in production, the run stops after one request and open Images pages restart it. Defaults to `http://localhost:$PORT` in development. |
 
@@ -97,6 +99,13 @@ Support write actions call backend Functions:
 Catalog writes go straight to Hasura with the caller's JWT (`src/lib/catalog/`, on `staffGql` in
 `src/lib/staff-gql.ts`). An exercise update is one GraphQL mutation, so Hasura applies it in a
 single transaction.
+
+Insights reads the backend's staff stats functions (`support_stats_kpis`, `support_stats_series`, …):
+one GET route per function in `src/app/api/insights/` (built with `insightsGet` in
+`src/lib/insights/route.ts`: staff token, zod-validated query, `staffGql`), typed helpers in
+`src/lib/insights/queries.ts`, and only aggregated rows reach the browser. Charts use the shared
+`ChartCard` + `TimeSeriesChart` (`src/components/insights/`); a new section is a page under
+`src/app/(dashboard)/insights/` plus an entry in `src/components/insights/sections.ts`.
 
 ## GraphQL operations (Hasura allow-list)
 

@@ -24,6 +24,7 @@ type NavItem = {
 const topNav: NavItem[] = [
   { href: "/", label: "Home", match: "exact" },
   { href: "/support", label: "Support" },
+  { href: "/insights", label: "Insights" },
   { href: "/catalog", label: "Catalog" },
   { href: "/images", label: "Images" },
   { href: "/muscle-map", label: "Muscle map" },

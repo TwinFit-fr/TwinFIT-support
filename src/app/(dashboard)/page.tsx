@@ -12,9 +12,13 @@ import {
   PlusCircle,
   Activity,
   Layers,
+  UserPlus,
 } from "lucide-react";
 import { Card, Skeleton, Button, Input } from "@/components/ui/primitives";
 import { useStaffSWR } from "@/hooks/use-staff-fetch";
+import { useStatsKpis } from "@/components/insights/use-insights-data";
+import { DEFAULT_TZ } from "@/lib/insights/params";
+import { formatCount } from "@/lib/insights/format";
 
 type CatalogResponse = {
   data?: {
@@ -35,6 +39,8 @@ export default function HomePage() {
     useStaffSWR<CatalogResponse>("/api/catalog/library");
   const { data: labData, isLoading: labLoading } =
     useStaffSWR<LabStatsResponse>("/api/lab/stats");
+  const { data: kpisData, error: kpisError } = useStatsKpis(DEFAULT_TZ);
+  const kpis = kpisData?.kpis ?? null;
 
   const totalExercises = catalogData?.data?.catalog_exercises?.length ?? 0;
   const pendingExercises =
@@ -80,6 +86,40 @@ export default function HomePage() {
       </div>
 
       {/* Metrics Row */}
+      <Link
+        href="/insights"
+        className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-zinc-900"
+      >
+        <Card className="p-4 flex flex-wrap items-center gap-x-6 gap-y-2 group-hover:border-zinc-300 transition-colors">
+          <div className="flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-sky-50 text-sky-600">
+              <UserPlus className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Users</p>
+              {!kpisData && !kpisError ? (
+                <Skeleton className="h-7 w-24 mt-1" />
+              ) : kpis ? (
+                <p className="mt-1 text-2xl font-bold text-zinc-900">{formatCount(kpis.total_users)}</p>
+              ) : (
+                <p className="mt-1 text-sm text-zinc-500">Not available</p>
+              )}
+            </div>
+          </div>
+          {kpis && (
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">New, last 7 days</p>
+              <p className="mt-1 text-2xl font-bold text-zinc-900" title="Accounts created in the last 7 days">
+                +{formatCount(kpis.new_users_7d)}
+              </p>
+            </div>
+          )}
+          <span className="ml-auto inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-900 group-hover:text-zinc-700">
+            Open Insights <ArrowRight className="h-4 w-4" />
+          </span>
+        </Card>
+      </Link>
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-50 text-blue-600">

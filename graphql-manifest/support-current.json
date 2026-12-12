@@ -419,6 +419,30 @@
       "query": "mutation SupportImagesUpsertExercisePoses($objects: [images_exercise_poses_insert_input!]!) {\n      insert_images_exercise_poses(\n        objects: $objects\n        on_conflict: {\n          constraint: exercise_poses_pkey\n          update_columns: [pose, status, model, updated_at, updated_by]\n        }\n      ) { affected_rows }\n    }"
     },
     {
+      "name": "SupportInsightsAudience",
+      "query": "query SupportInsightsAudience($tier: String) {\n      support_stats_audience(args: { p_tier: $tier }) {\n        dimension\n        key\n        users\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsConversion",
+      "query": "query SupportInsightsConversion($from: date!, $to: date!, $tz: String!) {\n      support_stats_conversion(\n        args: { p_from: $from, p_to: $to, p_tz: $tz }\n        order_by: { cohort_month: asc }\n      ) {\n        cohort_month\n        signups\n        premium_now\n        ever_premium\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsKpis",
+      "query": "query SupportInsightsKpis($tz: String!) {\n      support_stats_kpis(args: { p_tz: $tz }) {\n        total_users\n        verified_users\n        disabled_users\n        new_users_7d\n        new_users_30d\n        active_users_1d\n        active_users_7d\n        active_users_30d\n        premium_users\n        as_of\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsPlans",
+      "query": "query SupportInsightsPlans {\n      support_stats_plans {\n        dimension\n        key\n        users\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsRetention",
+      "query": "query SupportInsightsRetention($weeks: Int!, $horizon: Int!, $tz: String!) {\n      support_stats_retention(\n        args: { p_weeks: $weeks, p_horizon: $horizon, p_tz: $tz }\n        order_by: [{ cohort_week: asc }, { week_offset: asc }]\n      ) {\n        cohort_week\n        cohort_size\n        week_offset\n        active_users\n      }\n    }"
+    },
+    {
+      "name": "SupportInsightsSeries",
+      "query": "query SupportInsightsSeries($from: date!, $to: date!, $tz: String!, $granularity: String!) {\n      support_stats_series(\n        args: { p_from: $from, p_to: $to, p_tz: $tz, p_granularity: $granularity }\n        order_by: { period_start: asc }\n      ) {\n        period_start\n        signups\n        signups_verified\n        cumulative_users\n        active_users\n        sessions\n        sets\n        new_premium\n      }\n    }"
+    },
+    {
       "name": "SupportLabFindSensorFile",
       "query": "query SupportLabFindSensorFile($name: String!) {\n      files(\n        where: {\n          _and: [\n            { bucketId: { _eq: \"lab-sensor-samples\" } }\n            { name: { _eq: $name } }\n          ]\n        }\n        limit: 1\n      ) {\n        id\n        name\n        mimeType\n      }\n    }"
     },
@@ -893,6 +917,10 @@
     {
       "name": "SupportUserCustom",
       "query": "query SupportUserCustom($id: uuid!) {\n          customExercises: workout_custom_exercises(\n            where: { user_id: { _eq: $id } }\n            order_by: { updated_at: desc }\n            limit: 50\n          ) {\n            id\n            display_name\n            active\n            inserted_at\n            updated_at\n          }\n        }"
+    },
+    {
+      "name": "SupportUserList",
+      "query": "query SupportUserList(\n        $where: profiles_bool_exp!\n        $orderBy: [profiles_order_by!]!\n        $limit: Int!\n        $offset: Int!\n      ) {\n        profiles(where: $where, order_by: $orderBy, limit: $limit, offset: $offset) {\n          id\n          username\n          display_name\n          effective_subscription_tier\n          user {\n            id\n            email\n            emailVerified\n            disabled\n            defaultRole\n            createdAt\n            lastSeen\n            roles { role }\n          }\n        }\n        profiles_aggregate(where: $where) {\n          aggregate { count }\n        }\n      }"
     },
     {
       "name": "SupportUserLookup",
